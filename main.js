@@ -1141,12 +1141,12 @@ addEventListener("touchmove", (e) => {
     if (t.identifier === stickId) stickMove(t);
     else if (t.identifier === lookId) {
       euler.setFromQuaternion(camera.quaternion);
-      euler.y -= (t.clientX - lookLast.clientX) * 0.0055;
-      euler.x = Math.max(-1.2, Math.min(1.2, euler.x - (t.clientY - lookLast.clientY) * 0.0055));
+      euler.y -= (t.clientX - lookLast.clientX) * 0.0042;
+      euler.x = Math.max(-1.2, Math.min(1.2, euler.x - (t.clientY - lookLast.clientY) * 0.0042));
       camera.quaternion.setFromEuler(euler); lookLast = t;
     }
   }
-  if (started) e.preventDefault();
+  if (started && !e.target.closest?.("#directory, #dir")) e.preventDefault();   // the guide list still scrolls
 }, { passive: false });
 const touchEnd = (e) => { for (const t of e.changedTouches) { if (t.identifier === stickId) stickReset(); if (t.identifier === lookId) lookId = null; } };
 addEventListener("touchend", touchEnd); addEventListener("touchcancel", touchEnd);
@@ -1272,7 +1272,7 @@ function tick() {
     // thumb stick: any direction, and the further you push the faster you go (a stroll near the middle, a brisk walk at the rim)
     const sm = Math.hypot(stickVec.x, stickVec.y);
     if (sm > 0.12) {
-      const k = (sm - 0.12) / 0.88, s = 0.6 + 3.2 * k * k;
+      const k = (sm - 0.12) / 0.88, s = 0.35 + 1.75 * k * k;   // gentle: a slow amble near the middle, normal walking pace at the rim
       mv.addScaledVector(fwd, -stickVec.y / sm * s).addScaledVector(right, stickVec.x / sm * s);
     }
     vel.lerp(mv, 1 - Math.exp(-dt * (player.grounded ? 9 : 2)));   // ease in and out; less steering mid-air
