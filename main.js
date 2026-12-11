@@ -35,9 +35,11 @@ const Q = new URLSearchParams(location.search);
 const DIRECT_THROUGH_GLASS = Q.has("directsun");
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance", stencil: false });
 const RETRO = !Q.has("hd");    // ?hd turns the retro pixel look off
-const pixelRatio = () => (RETRO ? Math.min(1, RETRO_LINES / innerHeight) : Math.min(devicePixelRatio, 1.5));
+const PHONE = matchMedia("(pointer: coarse)").matches || Q.has("phone");
+// retro look on desktop; on phones the screen is small, so render sharper or covers and plaques turn to mush
+const pixelRatio = () => (PHONE ? Math.min(devicePixelRatio, 2) : RETRO ? Math.min(1, RETRO_LINES / innerHeight) : Math.min(devicePixelRatio, 1.5));
 renderer.setPixelRatio(pixelRatio());
-if (RETRO) renderer.domElement.style.imageRendering = "pixelated";
+if (RETRO && !PHONE) renderer.domElement.style.imageRendering = "pixelated";
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;          // tone mapping happens in the post-processing chain
@@ -52,6 +54,13 @@ scene.background = new THREE.Color(0x1b140c);
 scene.fog = new THREE.Fog(0x2a1f12, 18, 70);
 
 const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.05, 120);
+// tall phone screens: widen the view so a record and its plaque both fit side by side
+function fitFov() {
+  const a = innerWidth / innerHeight, hHalf = Math.tan(THREE.MathUtils.degToRad(34)) * 1.25;   // ~80° across in portrait
+  camera.fov = a >= 1 ? 68 : Math.min(98, THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(Math.tan(THREE.MathUtils.degToRad(34)), hHalf / a))));
+  camera.updateProjectionMatrix();
+}
+fitFov();
 camera.position.set(0, EYE, -2.6);
 camera.lookAt(0, EYE, -20);
 
@@ -1080,7 +1089,7 @@ const crosshair = document.getElementById("crosshair");
 const hint = document.getElementById("hint");
 const guideBtn = document.getElementById("guideBtn");
 const dir = document.getElementById("directory");
-const isTouch = matchMedia("(pointer: coarse)").matches;
+const isTouch = PHONE;
 let started = false;
 
 function showHud(on) { crosshair.style.display = hint.style.display = guideBtn.style.display = on ? "block" : "none"; }
@@ -1089,7 +1098,7 @@ document.getElementById("enter").addEventListener("click", () => {
   else applyStartView();
   placePlayer();
   started = true; intro.style.display = "none"; showHud(true);
-  if (isTouch) { document.getElementById("touch").style.display = "flex"; hint.textContent = "Drag to look · hold Walk to move"; }
+  if (isTouch) { document.getElementById("touch").style.display = "block"; hint.textContent = "Thumb stick to walk · drag to look"; setTimeout(() => { hint.style.display = "none"; }, 5000); }
   else controls.lock();
 });
 controls.addEventListener("lock", () => { dir.style.display = "none"; });
@@ -1111,20 +1120,37 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("keyup", (e) => { keys[e.code] = false; });
 
-// Touch: drag to look, hold the Walk button to move forward
-let walkHeld = false, lastTouch = null;
-const walkBtn = document.getElementById("walkBtn");
-walkBtn.addEventListener("touchstart", (e) => { e.preventDefault(); walkHeld = true; });
-walkBtn.addEventListener("touchend", () => { walkHeld = false; });
+// Touch: a thumb stick (bottom left) walks in any direction; any other finger drags to look around
+const stick = document.getElementById("stick"), knob = document.getElementById("knob");
+const stickVec = { x: 0, y: 0 }, STICK_R = 46;
+let stickId = null, lookId = null, lookLast = null;
 const euler = new THREE.Euler(0, 0, 0, "YXZ");
-renderer.domElement.addEventListener("touchstart", (e) => { lastTouch = e.touches[0]; });
-renderer.domElement.addEventListener("touchmove", (e) => {
-  const t = e.touches[0]; if (!lastTouch) return;
-  euler.setFromQuaternion(camera.quaternion);
-  euler.y -= (t.clientX - lastTouch.clientX) * 0.005;
-  euler.x = Math.max(-1.2, Math.min(1.2, euler.x - (t.clientY - lastTouch.clientY) * 0.005));
-  camera.quaternion.setFromEuler(euler); lastTouch = t;
+function stickMove(t) {
+  const r = stick.getBoundingClientRect();
+  let dx = t.clientX - (r.left + r.width / 2), dy = t.clientY - (r.top + r.height / 2);
+  const d = Math.hypot(dx, dy); if (d > STICK_R) { dx *= STICK_R / d; dy *= STICK_R / d; }
+  knob.style.transform = `translate(${dx}px, ${dy}px)`; stickVec.x = dx / STICK_R; stickVec.y = dy / STICK_R;
+}
+function stickReset() { stickId = null; stickVec.x = stickVec.y = 0; knob.style.transform = ""; }
+stick.addEventListener("touchstart", (e) => { e.preventDefault(); const t = e.changedTouches[0]; stickId = t.identifier; stickMove(t); }, { passive: false });
+renderer.domElement.addEventListener("touchstart", (e) => {
+  for (const t of e.changedTouches) if (lookId == null && t.identifier !== stickId) { lookId = t.identifier; lookLast = t; }
 });
+addEventListener("touchmove", (e) => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === stickId) stickMove(t);
+    else if (t.identifier === lookId) {
+      euler.setFromQuaternion(camera.quaternion);
+      euler.y -= (t.clientX - lookLast.clientX) * 0.0055;
+      euler.x = Math.max(-1.2, Math.min(1.2, euler.x - (t.clientY - lookLast.clientY) * 0.0055));
+      camera.quaternion.setFromEuler(euler); lookLast = t;
+    }
+  }
+  if (started) e.preventDefault();
+}, { passive: false });
+const touchEnd = (e) => { for (const t of e.changedTouches) { if (t.identifier === stickId) stickReset(); if (t.identifier === lookId) lookId = null; } };
+addEventListener("touchend", touchEnd); addEventListener("touchcancel", touchEnd);
+document.getElementById("jumpBtn").addEventListener("touchstart", (e) => { e.preventDefault(); jumpQueued = true; }, { passive: false });
 
 // Gallery guide: teleport to stand in front of any record
 const dirList = document.getElementById("dirList");
@@ -1149,10 +1175,13 @@ function toggleGuide() {
 }
 guideBtn.addEventListener("click", toggleGuide);
 dir.addEventListener("click", (e) => { if (e.target === dir) toggleGuide(); });
+const PLAQUE_SIDE = Q.has("ps") ? parseFloat(Q.get("ps")) : -1;
 function goTo(i) {
   const p = paintings[i];
-  camera.position.copy(p.center).addScaledVector(p.normal, 2.3).setY(EYE);
-  camera.lookAt(p.center.x, EYE - 0.05, p.center.z);
+  // on a tall phone screen, stand a little further back and aim slightly toward the plaque so both are in frame
+  const tall = innerWidth < innerHeight, side = new THREE.Vector3().crossVectors(p.normal, new THREE.Vector3(0, 1, 0)).multiplyScalar(PLAQUE_SIDE * (tall ? 0.34 : 0));
+  camera.position.copy(p.center).add(side).addScaledVector(p.normal, tall ? 2.7 : 2.3).setY(EYE);
+  camera.lookAt(p.center.x + side.x, EYE - 0.05, p.center.z + side.z);
   placePlayer(); vel.set(0, 0, 0);
   dir.style.display = "none";
   if (!isTouch) controls.lock();
@@ -1235,11 +1264,17 @@ function tick() {
     camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
     right.crossVectors(fwd, camera.up).normalize();
     const mv = tmp.set(0, 0, 0);
-    if (keys.KeyW || keys.ArrowUp || walkHeld) mv.add(fwd);
+    if (keys.KeyW || keys.ArrowUp) mv.add(fwd);
     if (keys.KeyS || keys.ArrowDown) mv.sub(fwd);
     if (keys.KeyD || keys.ArrowRight) mv.add(right);
     if (keys.KeyA || keys.ArrowLeft) mv.sub(right);
     if (mv.lengthSq()) mv.normalize().multiplyScalar(speed);
+    // thumb stick: any direction, and the further you push the faster you go (a stroll near the middle, a brisk walk at the rim)
+    const sm = Math.hypot(stickVec.x, stickVec.y);
+    if (sm > 0.12) {
+      const k = (sm - 0.12) / 0.88, s = 0.6 + 3.2 * k * k;
+      mv.addScaledVector(fwd, -stickVec.y / sm * s).addScaledVector(right, stickVec.x / sm * s);
+    }
     vel.lerp(mv, 1 - Math.exp(-dt * (player.grounded ? 9 : 2)));   // ease in and out; less steering mid-air
     const r = player.step(vel.x, vel.z, dt, jumpQueued); jumpQueued = false;
     const pace = vel.length() / 2.2;
@@ -1291,6 +1326,6 @@ if (location.hash === "#statue") { camera.position.set(-1.6, EYE, zC + 3.3); cam
 }
 
 addEventListener("resize", () => {
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  camera.aspect = innerWidth / innerHeight; fitFov();
   renderer.setPixelRatio(pixelRatio()); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
 });
