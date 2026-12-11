@@ -859,7 +859,10 @@ function applySun() {
   const dusk = smooth(1, -2, altDeg) * smooth(-10, -4, altDeg);   // pink → purple glow after sunset
   const duskCol = skyColor(Math.min(altDeg, 0)).clone().lerp(new THREE.Color(0xff8fa0), 0.35 * smooth(-5, 0, altDeg));
 
-  roofMat.color.copy(sky);
+  // the conservatory's glass roof shows the real sky: Preetham daylight overhead, golden near sunset, pink and purple after
+  roofMat.color.copy(sky).lerp(ps.up.color.clone().multiplyScalar(0.92 + 0.25 * Math.min(1, skyLevel(ps.up))), dayAmt * (1 - golden) * (1 - dusk))
+    .lerp(sunColor.clone().lerp(new THREE.Color(0xffd6a0), 0.35).multiplyScalar(1.15), 0.75 * golden)
+    .lerp(duskCol.clone().multiplyScalar(1.1), 0.85 * dusk);
   starMat.opacity = 1 - smooth(-14, -4, altDeg);
   hemi.intensity = 0.45 + 0.5 * dayAmt + 0.2 * lampsOn;
   hemi.color.set(0xfff0d2).lerp(ps.up.color, 0.3 * dayAmt).lerp(sunColor, 0.45 * golden).lerp(duskCol, 0.5 * dusk);
