@@ -10,8 +10,8 @@ import { world, solid, makePlayer } from "./physics.js?v=4";
 import { placeModel } from "./models.js?v=4";
 import { buildFireplace } from "./fireplace.js?v=4";
 import { RetroEffect, RETRO_LINES } from "./retro.js?v=4";
-import { connectSpotify, connectApple, finishSpotifyLogin, pickTopAlbums, addPreviews } from "./listeners.js?v=5";
-import { SPOTIFY_CLIENT_ID, APPLE_MUSIC_DEVELOPER_TOKEN } from "./config.js?v=5";
+import { connectSpotify, connectApple, finishSpotifyLogin, pickTopAlbums, addPreviews } from "./listeners.js?v=6";
+import { SPOTIFY_CLIENT_ID, APPLE_MUSIC_DEVELOPER_TOKEN } from "./config.js?v=6";
 
 // ---------- Gallery dimensions (metres) ----------
 const W = 9;            // hall width
