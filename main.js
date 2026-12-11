@@ -10,7 +10,8 @@ import { world, solid, makePlayer } from "./physics.js?v=4";
 import { placeModel } from "./models.js?v=4";
 import { buildFireplace } from "./fireplace.js?v=4";
 import { RetroEffect, RETRO_LINES } from "./retro.js?v=4";
-import { connectSpotify, connectApple, finishSpotifyLogin, pickTopAlbums, addPreviews } from "./listeners.js?v=4";
+import { connectSpotify, connectApple, finishSpotifyLogin, pickTopAlbums, addPreviews } from "./listeners.js?v=5";
+import { SPOTIFY_CLIENT_ID, APPLE_MUSIC_DEVELOPER_TOKEN } from "./config.js?v=5";
 
 // ---------- Gallery dimensions (metres) ----------
 const W = 9;            // hall width
@@ -224,14 +225,18 @@ function glowTex() {
 
 function plaqueTex(a, n) {
   return canvasTex(768, 330, (g, w, h) => {
-    // warm laid paper: an uneven cream tone, fine fibres, faint laid lines and a soft edge shadow
-    g.fillStyle = "#ece0c6"; g.fillRect(0, 0, w, h);
-    for (let k = 0; k < 18; k++) { const x = rand() * w, y = rand() * h, r = 40 + rand() * 140; const gr = g.createRadialGradient(x, y, 0, x, y, r); const t = rand() > 0.5; gr.addColorStop(0, t ? "rgba(255,248,232,.3)" : "rgba(196,170,128,.06)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }
-    for (let y = 0; y < h; y += 3) { g.fillStyle = `rgba(120,96,60,${0.018 + rand() * 0.02})`; g.fillRect(0, y, w, 1); }
-    for (let k = 0; k < 900; k++) { g.strokeStyle = `rgba(${rand() > 0.5 ? "110,86,52" : "255,250,238"},${0.06 + rand() * 0.1})`; g.lineWidth = 0.6; const x = rand() * w, y = rand() * h, a = rand() * 6.28, l = 2 + rand() * 7; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
-    for (let k = 0; k < 160; k++) { g.fillStyle = `rgba(90,66,36,${0.05 + rand() * 0.12})`; g.fillRect(rand() * w, rand() * h, 1 + rand() * 1.5, 1 + rand() * 1.5); }
-    const edge = g.createLinearGradient(0, 0, 0, h); edge.addColorStop(0, "rgba(120,90,50,.12)"); edge.addColorStop(0.12, "rgba(0,0,0,0)"); edge.addColorStop(0.88, "rgba(0,0,0,0)"); edge.addColorStop(1, "rgba(120,90,50,.16)");
-    g.fillStyle = edge; g.fillRect(0, 0, w, h);
+    // warm oatmeal card stock: an even tone with fine fibres and a faint printed border, like a real museum label
+    g.fillStyle = "#dccaa4"; g.fillRect(0, 0, w, h);
+    const tone = g.createLinearGradient(0, 0, w, h); tone.addColorStop(0, "rgba(255,246,222,.18)"); tone.addColorStop(1, "rgba(150,120,80,.10)");
+    g.fillStyle = tone; g.fillRect(0, 0, w, h);
+    const img = g.getImageData(0, 0, w, h), d = img.data;          // fine, even grain
+    for (let i = 0; i < d.length; i += 4) { const n = (rand() - 0.5) * 14; d[i] += n; d[i + 1] += n; d[i + 2] += n * 0.8; }
+    g.putImageData(img, 0, 0);
+    for (let k = 0; k < 500; k++) {                                 // short fibres, barely there
+      g.strokeStyle = rand() > 0.5 ? "rgba(120,92,56,.10)" : "rgba(255,248,230,.16)"; g.lineWidth = 0.7;
+      const x = rand() * w, y = rand() * h, an = rand() * 6.28, l = 3 + rand() * 6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(an) * l, y + Math.sin(an) * l); g.stroke();
+    }
+    g.strokeStyle = "rgba(92,66,36,.55)"; g.lineWidth = 2; g.strokeRect(22, 22, w - 44, h - 44);
     const fit = (text, font, y, color) => {
       let size = font.size; g.fillStyle = color;
       const set = () => (g.font = `${font.style || ""} ${font.weight} ${size}px ${font.family}`);
@@ -239,10 +244,10 @@ function plaqueTex(a, n) {
       while (g.measureText(text).width > w - 96 && size > 18) { size -= 2; set(); }
       g.fillText(text, 48, y);
     };
-    fit(String(n).padStart(2, "0"), { weight: 600, size: 22, family: "'Avenir Next', Avenir, sans-serif" }, 66, "#9a7a48");
+    fit(String(n).padStart(2, "0"), { weight: 600, size: 22, family: "'Avenir Next', Avenir, sans-serif" }, 66, "#7a5a34");
     fit(a.artist, { weight: 700, size: 46, family: "'Avenir Next', Avenir, sans-serif" }, 136, "#2b2114");
     fit(a.song, { style: "italic", weight: 400, size: 44, family: "Georgia, serif" }, 202, "#2b2114");
-    fit(a.album, { weight: 400, size: 32, family: "Georgia, serif" }, 262, "#6b5639");
+    fit(a.album, { weight: 400, size: 32, family: "Georgia, serif" }, 262, "#5e4a30");
   });
 }
 
@@ -854,7 +859,7 @@ albums.forEach((a, idx) => {
   // the centre label carries the album art, so you can see the record turning
   const label = new THREE.Mesh(labelGeo, new THREE.MeshStandardMaterial({ color: 0xc9b48e, roughness: 0.7 })); label.position.z = 0.001; disc.add(label);
   // plaque
-  const plaqueMat = new THREE.MeshStandardMaterial({ map: plaqueTex(a, idx + 1), roughness: 0.95, metalness: 0, emissive: 0x2a2418, emissiveMap: null });
+  const plaqueMat = new THREE.MeshStandardMaterial({ map: plaqueTex(a, idx + 1), color: 0xeee2c8, roughness: 0.92, metalness: 0, emissive: 0x1e170c });
   const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.275), plaqueMat);
   plaque.position.set(1.22, -0.36, 0.026); g.add(plaque);
   const back = new THREE.Mesh(new THREE.BoxGeometry(0.69, 0.32, 0.03), M.oak); back.position.set(1.22, -0.36, 0.008); g.add(back);
@@ -1028,8 +1033,16 @@ async function hangOwn(cands, who) {
   localStorage.setItem("lg_own", JSON.stringify(list));
   ownStatus.textContent = `Hung ${picks.length} of your records${picks.length < paintings.length ? ` (topped up with ${paintings.length - picks.length} of Ben's)` : ""}. Enter whenever you're ready.`;
 }
-document.getElementById("ownSpotify").addEventListener("click", () => connectSpotify().catch((e) => { ownStatus.textContent = e.message; }));
-document.getElementById("ownApple").addEventListener("click", async () => {
+// Only offer the sign-ins that are actually set up in config.js
+{
+  const sp = document.getElementById("ownSpotify"), ap = document.getElementById("ownApple"), row = sp.closest(".own"), dot = sp.nextSibling;
+  if (!SPOTIFY_CLIENT_ID) sp.remove();
+  if (!APPLE_MUSIC_DEVELOPER_TOKEN) ap.remove();
+  if (!SPOTIFY_CLIENT_ID || !APPLE_MUSIC_DEVELOPER_TOKEN) dot?.remove?.();
+  if (!SPOTIFY_CLIENT_ID && !APPLE_MUSIC_DEVELOPER_TOKEN) row.remove();
+}
+document.getElementById("ownSpotify")?.addEventListener("click", () => connectSpotify().catch((e) => { ownStatus.textContent = e.message; }));
+document.getElementById("ownApple")?.addEventListener("click", async () => {
   try { ownStatus.textContent = "Opening Apple Music…"; await hangOwn(await connectApple(), "Apple Music"); } catch (e) { ownStatus.textContent = e.message || "Apple Music sign-in didn't complete."; }
 });
 // ?demoown runs the whole "your gallery" flow on Ben's records with their previews removed (to exercise the album ranking and iTunes lookup)

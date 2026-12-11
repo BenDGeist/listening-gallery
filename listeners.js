@@ -1,7 +1,7 @@
 // "Your gallery": sign in with Spotify or Apple Music and hang your 24 most-played albums of the past year,
 // each with the song from it you've played the most. (Neither service has a public "Wrapped" API, so this rebuilds it
 // from your top tracks over the past year, your liked songs from the past year, and your recent plays.)
-import { SPOTIFY_CLIENT_ID, APPLE_MUSIC_DEVELOPER_TOKEN } from "./config.js?v=4";
+import { SPOTIFY_CLIENT_ID, APPLE_MUSIC_DEVELOPER_TOKEN } from "./config.js?v=5";
 
 const REDIRECT = location.origin + location.pathname;
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
