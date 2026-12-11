@@ -665,6 +665,7 @@ const patchMat = new THREE.MeshBasicMaterial({ map: (() => { const t = artGlassT
   color: 0xffe2b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 const beamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 const winY = (RAIL + H) / 2 + 0.02, winW = BAY - 1.3, winH = 0.82;
+const moteMat = new THREE.PointsMaterial({ size: 0.018, color: 0xfff1d0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
 const patches = [];
 for (const sd of [-1, 1]) for (let i = 0; i < PER_SIDE; i++) {
   const pg = new THREE.BufferGeometry();
@@ -675,11 +676,16 @@ for (const sd of [-1, 1]) for (let i = 0; i < PER_SIDE; i++) {
   // beam: 4 side quads from the window rectangle (alpha 1) to the patch (alpha 0)
   const bg = new THREE.BufferGeometry();
   bg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(8 * 3), 3));
-  const col = new Float32Array(8 * 4); for (let k = 0; k < 8; k++) col.set(k < 4 ? [1, 0.9, 0.75, 1] : [1, 0.9, 0.75, 0], k * 4);
+  const col = new Float32Array(8 * 4); for (let k = 0; k < 8; k++) col.set(k < 4 ? [1, 0.92, 0.78, 1] : [1, 0.92, 0.78, 0.25], k * 4);
   bg.setAttribute("color", new THREE.BufferAttribute(col, 4));
   bg.setIndex([0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]);
   const beam = new THREE.Mesh(bg, beamMat); beam.frustumCulled = false; scene.add(beam);
-  patches.push({ sd, z: bayZ(i), patch, beam });
+  // dust drifting in the beam
+  const MOTES = 40, mg = new THREE.BufferGeometry();
+  mg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(MOTES * 3), 3));
+  const motes = new THREE.Points(mg, moteMat); motes.frustumCulled = false; scene.add(motes);
+  const seeds = Array.from({ length: MOTES }, () => [rand(), rand(), rand(), rand() * 6.28]);
+  patches.push({ sd, z: bayZ(i), patch, beam, motes, seeds, corners: [], hits: [] });
 }
 const corner = new THREE.Vector3(), hit = new THREE.Vector3();
 function traceWindow(p) {
@@ -695,6 +701,7 @@ function traceWindow(p) {
     hit.copy(corner).addScaledVector(sunDir, -t);
     if (!onFloor) hit.y = Math.max(0.02, hit.y);
     pos.setXYZ(k, hit.x, hit.y, hit.z);
+    p.corners[k] = corner.clone(); p.hits[k] = hit.clone();
     bpos.setXYZ(k, corner.x, corner.y, corner.z); bpos.setXYZ(k + 4, hit.x, hit.y, hit.z);
   });
   pos.needsUpdate = bpos.needsUpdate = true;
@@ -740,13 +747,14 @@ function applySun() {
   // windows: the sunny side's art glass glows; each window throws a patch and a beam
   const east = THREE.MathUtils.clamp(sunDir.x * 3, -1, 1) * sunUp;
   const baseGlass = glassNight.clone().lerp(glassDay.clone().multiply(new THREE.Color(1, 1, 1).lerp(sky, 0.35)), dayAmt);
-  glassEast.color.copy(baseGlass).multiplyScalar(1 + 1.4 * Math.max(0, east));
-  glassWest.color.copy(baseGlass).multiplyScalar(1 + 1.4 * Math.max(0, -east));
+  glassEast.color.copy(baseGlass).multiplyScalar(1 + 2.6 * Math.max(0, east));   // backlit by the sun, bright enough to bloom
+  glassWest.color.copy(baseGlass).multiplyScalar(1 + 2.6 * Math.max(0, -east));
   patchMat.color.copy(sunColor); patchMat.opacity = 0.75 * sunUp;
-  beamMat.color.copy(sunColor); beamMat.opacity = 0.07 * sunUp;
+  beamMat.color.copy(sunColor); beamMat.opacity = 0.16 * sunUp;
+  moteMat.opacity = 0.8 * sunUp;
   for (const p of patches) {
     const lit = sunUp > 0 && sunDir.x * p.sd > 0.05 && sunDir.y > 0.02;
-    p.patch.visible = p.beam.visible = lit;
+    p.patch.visible = p.beam.visible = p.motes.visible = lit;
     if (lit) traceWindow(p);
   }
   shaftMat.color.copy(sunColor);
@@ -764,22 +772,38 @@ function applySun() {
 }
 applySun();
 setInterval(applySun, 60000);
+// float the dust motes slowly through each lit beam
+const mA = new THREE.Vector3(), mB = new THREE.Vector3();
+animators.push((t) => {
+  for (const p of patches) {
+    if (!p.motes.visible || p.corners.length < 4) continue;
+    const arr = p.motes.geometry.attributes.position.array;
+    p.seeds.forEach(([u, v, w, ph], k) => {
+      const tt = (w + t * 0.012 * (0.6 + u)) % 1;                       // drift down the beam
+      mA.copy(p.corners[0]).lerp(p.corners[1], u).lerp(mB.copy(p.corners[3]).lerp(p.corners[2], u), v);
+      mB.copy(p.hits[0]).lerp(p.hits[1], u).lerp(new THREE.Vector3().copy(p.hits[3]).lerp(p.hits[2], u), v);
+      mA.lerp(mB, tt * 0.85);
+      arr[k * 3] = mA.x + Math.sin(t * 0.5 + ph) * 0.04; arr[k * 3 + 1] = mA.y + Math.sin(t * 0.7 + ph * 2) * 0.03; arr[k * 3 + 2] = mA.z;
+    });
+    p.motes.geometry.attributes.position.needsUpdate = true;
+  }
+});
 animators.push((t) => { shaftMat.opacity = sunUp * (0.07 + 0.025 * Math.sin(t * 0.4) + 0.015 * Math.sin(t * 1.3)); });
 
 // ---------- Records on the wall ----------
 const glow = glowTex();
-// Chrome records: brushed silver with fine grooves that catch the light, and a gold centre label
+// Black vinyl with fine grooves and a soft sheen
 const vinylTex = canvasTex(512, 512, (g, w) => {
   const c = w / 2;
-  const base = g.createRadialGradient(c, c, 60, c, c, c); base.addColorStop(0, "#d9dde2"); base.addColorStop(1, "#aab0b8");
-  g.fillStyle = base; g.beginPath(); g.arc(c, c, c, 0, Math.PI * 2); g.fill();
-  for (let r = 70; r < c - 4; r += 2) { const v = rand(); g.strokeStyle = v > 0.5 ? `rgba(255,255,255,${0.1 + v * 0.15})` : `rgba(40,45,55,${0.05 + v * 0.12})`; g.lineWidth = 1; g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.stroke(); }
-  for (const r of [120, 170, 205]) { g.strokeStyle = "rgba(60,64,72,.45)"; g.lineWidth = 2; g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.stroke(); }   // gaps between tracks
-  g.fillStyle = "#b8862f"; g.beginPath(); g.arc(c, c, 66, 0, Math.PI * 2); g.fill();
-  g.fillStyle = "#0d0c0b"; g.beginPath(); g.arc(c, c, 6, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "#111012"; g.beginPath(); g.arc(c, c, c, 0, Math.PI * 2); g.fill();
+  for (let r = 70; r < c - 4; r += 2) { g.strokeStyle = `rgba(255,255,255,${0.02 + rand() * 0.035})`; g.lineWidth = 1; g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.stroke(); }
+  for (const r of [125, 175, 210]) { g.strokeStyle = "rgba(0,0,0,.6)"; g.lineWidth = 2; g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.stroke(); }
+  g.fillStyle = "#c9b48e"; g.beginPath(); g.arc(c, c, 66, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "#111012"; g.beginPath(); g.arc(c, c, 6, 0, Math.PI * 2); g.fill();
 });
+const labelGeo = new THREE.CircleGeometry(0.15, 48);
 const discGeo = new THREE.CircleGeometry(0.6, 64);
-const discMat = new THREE.MeshStandardMaterial({ map: vinylTex, roughness: 0.22, metalness: 1, envMap: scene.environment, envMapIntensity: 2.6, transparent: true, alphaTest: 0.5 });
+const discMat = new THREE.MeshPhysicalMaterial({ map: vinylTex, roughness: 0.4, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.12, envMap: scene.environment, envMapIntensity: 1.2, transparent: true, alphaTest: 0.5 });   // glossy black vinyl that catches the lamp
 const lampGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe7b8).multiplyScalar(1.6), side: THREE.DoubleSide });
 const frameGeo = new THREE.BoxGeometry(1.36, 1.36, 0.07);
 const coverGeo = new THREE.PlaneGeometry(1.08, 1.08);
@@ -817,15 +841,17 @@ albums.forEach((a, idx) => {
 
   // vinyl that slides out and spins while the song plays
   const disc = new THREE.Mesh(discGeo, discMat); disc.position.set(0, 0, 0.015); g.add(disc);
+  // the centre label carries the album art, so you can see the record turning
+  const label = new THREE.Mesh(labelGeo, new THREE.MeshStandardMaterial({ color: 0xc9b48e, roughness: 0.7 })); label.position.z = 0.001; disc.add(label);
   // plaque
   const plaqueMat = new THREE.MeshStandardMaterial({ map: plaqueTex(a, idx + 1), roughness: 0.95, metalness: 0, emissive: 0x2a2418, emissiveMap: null });
   const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.275), plaqueMat);
-  plaque.position.set(1.22, -0.36, 0.026); g.add(plaque);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(0.69, 0.32, 0.03), M.oak); back.position.set(1.22, -0.36, 0.008); g.add(back);
+  plaque.position.set(1.7, -0.5, 0.026); g.add(plaque);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.69, 0.32, 0.03), M.oak); back.position.set(1.7, -0.5, 0.008); g.add(back);
 
   const center = new THREE.Vector3(); cover.getWorldPosition(center);
   const normal = new THREE.Vector3(-side, 0, 0);
-  paintings.push({ a, idx, center, normal, coverMat, plaqueMat, pool, disc, slide: 0 });
+  paintings.push({ a, idx, center, normal, coverMat, plaqueMat, pool, disc, label, slide: 0 });
 });
 
 // Album art: 640px covers listed in albums.js.
@@ -839,6 +865,7 @@ await Promise.all(paintings.map(async (p) => {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
     p.coverMat.map = tex; p.coverMat.color.set(0xffffff); p.coverMat.needsUpdate = true;
+    p.label.material.map = tex; p.label.material.color.set(0xffffff); p.label.material.needsUpdate = true;
   } catch (e) { console.warn("Cover failed", p.a.album, e); }
   loadingEl.textContent = `Hanging the records… ${++loaded}/${paintings.length}`;
 }));
@@ -925,10 +952,6 @@ renderer.domElement.addEventListener("click", () => {
 const keys = {};
 addEventListener("keydown", (e) => {
   keys[e.code] = true;
-  if (!started) {   // the intro menu answers to 1, 2, 3 like an old guide screen
-    const b = { Digit1: "enter", Digit2: "ownSpotify", Digit3: "ownApple" }[e.code];
-    if (b && !document.getElementById(b).disabled) document.getElementById(b).click();
-  }
   if (e.code === "KeyG" && started) toggleGuide();
   if (e.code === "Space" && started) { e.preventDefault(); jumpQueued = true; }
 });
@@ -977,6 +1000,7 @@ async function hangCollection(list) {
       tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
       if (p.coverMat.map && p.coverMat.map !== tex) p.coverMat.map.dispose();
       p.coverMat.map = tex; p.coverMat.needsUpdate = true;
+      p.label.material.map = tex; p.label.material.color.set(0xffffff); p.label.material.needsUpdate = true;
     } catch (e) { console.warn("Cover failed", a.album, e); }
   }));
   renderGuide();
@@ -1107,7 +1131,7 @@ function tick() {
   for (const p of paintings) {
     const on = p.idx === current && !audio.paused;
     p.pool.intensity += ((on ? 1.8 : 1) - p.pool.intensity) * 0.06;
-    p.slide += ((on ? 0.58 : 0) - p.slide) * (1 - Math.exp(-dt * 3));
+    p.slide += ((on ? 0.92 : 0) - p.slide) * (1 - Math.exp(-dt * 3));
     p.disc.position.x = p.slide;
     if (p.slide > 0.01) p.disc.rotation.z -= dt * 3.5 * Math.min(1, p.slide * 3);   // 33⅓ rpm
   }
