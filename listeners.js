@@ -1,6 +1,7 @@
-// "Your gallery": sign in with Spotify or Apple Music, gather what you've been playing over different stretches of time,
-// then hang a deliberately varied 24 — one song per artist and per album, mixing favourites, mid-rotation and deep cuts across genres.
-import { SPOTIFY_CLIENT_ID, APPLE_MUSIC_DEVELOPER_TOKEN } from "./config.js";
+// "Your gallery": sign in with Spotify or Apple Music and hang your 24 most-played albums of the past year,
+// each with the song from it you've played the most. (Neither service has a public "Wrapped" API, so this rebuilds it
+// from your top tracks over the past year, your liked songs from the past year, and your recent plays.)
+import { SPOTIFY_CLIENT_ID, APPLE_MUSIC_DEVELOPER_TOKEN } from "./config.js?v=4";
 
 const REDIRECT = location.origin + location.pathname;
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -11,7 +12,7 @@ export async function connectSpotify() {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
   const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
   sessionStorage.setItem("lg_verifier", verifier);
-  const q = new URLSearchParams({ client_id: SPOTIFY_CLIENT_ID, response_type: "code", redirect_uri: REDIRECT, code_challenge_method: "S256", code_challenge: challenge, scope: "user-top-read user-read-recently-played" });
+  const q = new URLSearchParams({ client_id: SPOTIFY_CLIENT_ID, response_type: "code", redirect_uri: REDIRECT, code_challenge_method: "S256", code_challenge: challenge, scope: "user-top-read user-read-recently-played user-library-read" });
   location.assign(`https://accounts.spotify.com/authorize?${q}`);
 }
 
@@ -27,20 +28,26 @@ export async function finishSpotifyLogin() {
   const { access_token } = await r.json();
   const get = (path) => fetch(`https://api.spotify.com/v1/${path}`, { headers: { Authorization: `Bearer ${access_token}` } }).then((x) => (x.ok ? x.json() : { items: [] }));
 
-  const [artistsS, artistsM, artistsL] = await Promise.all(["short_term", "medium_term", "long_term"].map((t) => get(`me/top/artists?limit=50&time_range=${t}`)));
-  const genresOf = new Map();
-  for (const a of [...artistsS.items, ...artistsM.items, ...artistsL.items]) genresOf.set(a.id, a.genres || []);
-  const lists = await Promise.all([
-    ...["short_term", "medium_term", "long_term"].map((t) => get(`me/top/tracks?limit=50&time_range=${t}`).then((d) => ({ term: t, items: d.items }))),
-    get("me/player/recently-played?limit=50").then((d) => ({ term: "recent", items: (d.items || []).map((x) => x.track) })),
-  ]);
+  const yearAgo = Date.now() - 365 * 864e5;
   const out = [];
-  for (const { term, items } of lists) items.forEach((t, rank) => {
-    if (!t || t.type !== "track") return;
-    const artist = t.artists[0];
-    out.push({ song: t.name, artist: t.artists.map((a) => a.name).join(", "), artistId: artist.id, album: t.album.name, albumId: t.album.id,
-      cover: t.album.images?.[0]?.url, preview: t.preview_url, term, rank, genres: genresOf.get(artist.id) || [] });
-  });
+  const add = (t, weight, rank, source) => {
+    if (!t || t.type !== "track" || t.album?.album_type === "single" && t.album.total_tracks < 3) return;   // albums, not singles
+    out.push({ song: t.name, artist: t.album.artists?.[0]?.name || t.artists[0].name, album: t.album.name, albumId: t.album.id,
+      cover: t.album.images?.[0]?.url, preview: t.preview_url, weight, rank, source });
+  };
+  // Spotify's "long_term" range covers roughly the past year; ranks 0–98 (two pages)
+  const [l1, l2, m1] = await Promise.all([get("me/top/tracks?limit=50&time_range=long_term"), get("me/top/tracks?limit=50&offset=49&time_range=long_term"), get("me/top/tracks?limit=50&time_range=medium_term")]);
+  [...l1.items, ...l2.items.slice(1)].forEach((t, r) => add(t, 3 * (1 - r / 120), r, "top"));
+  m1.items.forEach((t, r) => add(t, 1.5 * (1 - r / 60), r, "recent-top"));
+  // liked songs added in the past year (newest first; stop once they're older than a year)
+  for (let off = 0; off < 1000; off += 50) {
+    const page = await get(`me/tracks?limit=50&offset=${off}`);
+    const items = page.items || [];
+    for (const it of items) if (Date.parse(it.added_at) > yearAgo) add(it.track, 1, 999, "liked");
+    if (items.length < 50 || Date.parse(items[items.length - 1].added_at) < yearAgo) break;
+  }
+  const recent = await get("me/player/recently-played?limit=50");
+  (recent.items || []).forEach((x) => add(x.track, 0.5, 999, "recent"));
   return out;
 }
 
@@ -52,46 +59,37 @@ export async function connectApple() {
   const mk = await window.MusicKit.configure({ developerToken: APPLE_MUSIC_DEVELOPER_TOKEN, app: { name: "The Listening Gallery", build: "1.0" } });
   const userToken = await mk.authorize();
   const get = (path) => fetch(`https://api.music.apple.com/v1/${path}`, { headers: { Authorization: `Bearer ${APPLE_MUSIC_DEVELOPER_TOKEN}`, "Music-User-Token": userToken } }).then((x) => (x.ok ? x.json() : { data: [] }));
-  const [heavy, recent, library] = await Promise.all([get("me/history/heavy-rotation?limit=10"), get("me/recent/played/tracks?limit=30"), get("me/library/songs?limit=100")]);
+  const [heavy, recent, library] = await Promise.all([get("me/history/heavy-rotation?limit=10"), get("me/recent/played/tracks?limit=30"), get("me/library/songs?limit=100&sort=-dateAdded")]);
   const out = [];
-  const add = (term, songs) => songs.forEach((s, rank) => {
+  const add = (weightOf, songs) => songs.forEach((s, rank) => {
     const a = s.attributes; if (!a || !s.type?.includes("song")) return;
-    out.push({ song: a.name, artist: a.artistName, artistId: a.artistName, album: a.albumName, albumId: a.albumName + a.artistName,
-      cover: a.artwork?.url?.replace("{w}", "640").replace("{h}", "640"), preview: a.previews?.[0]?.url, term, rank, genres: (a.genreNames || []).filter((g) => g !== "Music") });
+    out.push({ song: a.name, artist: a.artistName, album: a.albumName, albumId: (a.albumName + "|" + a.artistName).toLowerCase(),
+      cover: a.artwork?.url?.replace("{w}", "640").replace("{h}", "640"), preview: a.previews?.[0]?.url, weight: weightOf(rank), rank });
   });
-  add("recent", recent.data || []);
-  add("long_term", library.data || []);
+  add(() => 0.6, recent.data || []);
+  add(() => 1, library.data || []);
   // heavy rotation returns albums and playlists; pull a track from each album
   for (const item of heavy.data || []) if (item.type === "albums" || item.type === "library-albums") {
     const tracks = await get(`${item.type === "albums" ? "catalog/us" : "me/library"}/albums/${item.id}/tracks?limit=5`);
-    add("short_term", (tracks.data || []).slice(0, 3));
+    add((r) => 3 - r * 0.5, (tracks.data || []).slice(0, 3));
   }
   return out;
 }
 
-// ---------- The picker: varied, not just the top of the chart ----------
-export function pickDiverse(cands, n = 24) {
-  const seen = new Set(), pool = [];
-  for (const c of cands) { const k = (c.song + "|" + c.artist).toLowerCase(); if (!seen.has(k) && c.cover) { seen.add(k); pool.push(c); } }
-  const tierOf = (r) => (r < 10 ? 0 : r < 30 ? 1 : 2);                        // favourite, mid-rotation, deep cut
-  const terms = ["short_term", "medium_term", "long_term", "recent"];
-  const usedArtists = new Set(), usedAlbums = new Set(), genreCount = new Map(), picks = [];
-  for (let slot = 0; slot < n && pool.length; slot++) {
-    const wantTier = [0, 1, 2, 0, 1, 2, 1, 0][slot % 8], wantTerm = terms[slot % terms.length];
-    let best = null, bestScore = -Infinity;
-    for (const c of pool) {
-      if (usedArtists.has(c.artistId) || usedAlbums.has(c.albumId)) continue;
-      const g = c.genres.length ? c.genres : ["?"];
-      const novelty = g.reduce((s, x) => s + 1 / (1 + (genreCount.get(x) || 0)), 0) / g.length;
-      const score = (tierOf(c.rank) === wantTier ? 2 : 0) + (c.term === wantTerm ? 1 : 0) + novelty * 2.2 + Math.random() * 0.6;
-      if (score > bestScore) { bestScore = score; best = c; }
-    }
-    if (!best) break;
-    picks.push(best); usedArtists.add(best.artistId); usedAlbums.add(best.albumId);
-    for (const x of best.genres) genreCount.set(x, (genreCount.get(x) || 0) + 1);
+// ---------- The picker: your top albums of the year, each with its most-played song ----------
+export function pickTopAlbums(cands, n = 24) {
+  const albums = new Map();
+  for (const c of cands) {
+    if (!c.cover) continue;
+    const al = albums.get(c.albumId) || { score: 0, songs: new Map() };
+    al.score += c.weight;
+    const so = al.songs.get(c.song) || { ...c, score: 0 };
+    so.score += c.weight; if (c.preview && !so.preview) so.preview = c.preview;
+    al.songs.set(c.song, so);
+    albums.set(c.albumId, al);
   }
-  // spread genres along the walls so neighbours differ
-  return picks.sort(() => Math.random() - 0.5);
+  return [...albums.values()].sort((a, b) => b.score - a.score).slice(0, n)
+    .map((al) => [...al.songs.values()].sort((a, b) => b.score - a.score)[0]);
 }
 
 // Fill in any missing 30-second previews from the iTunes Search API (no sign-in, open to browsers).

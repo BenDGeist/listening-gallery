@@ -3,14 +3,14 @@ import { PointerLockControls } from "three/addons/controls/PointerLockControls.j
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, VignetteEffect, NoiseEffect, BlendFunction, HueSaturationEffect } from "postprocessing";
 import { N8AOPostPass } from "n8ao";
-import { albums } from "./albums.js";
-import { makePlant, plantTime } from "./plants.js";
-import { sunPosition, buffaloDate, buffaloClock } from "./sun.js";
-import { world, solid, makePlayer } from "./physics.js";
-import { placeModel } from "./models.js";
-import { buildFireplace } from "./fireplace.js";
-import { RetroEffect, RETRO_LINES } from "./retro.js";
-import { connectSpotify, connectApple, finishSpotifyLogin, pickDiverse, addPreviews } from "./listeners.js";
+import { albums } from "./albums.js?v=4";
+import { makePlant, plantTime } from "./plants.js?v=4";
+import { sunPosition, buffaloDate, buffaloClock } from "./sun.js?v=4";
+import { world, solid, makePlayer } from "./physics.js?v=4";
+import { placeModel } from "./models.js?v=4";
+import { buildFireplace } from "./fireplace.js?v=4";
+import { RetroEffect, RETRO_LINES } from "./retro.js?v=4";
+import { connectSpotify, connectApple, finishSpotifyLogin, pickTopAlbums, addPreviews } from "./listeners.js?v=4";
 
 // ---------- Gallery dimensions (metres) ----------
 const W = 9;            // hall width
@@ -224,8 +224,14 @@ function glowTex() {
 
 function plaqueTex(a, n) {
   return canvasTex(768, 330, (g, w, h) => {
-    g.fillStyle = "#f4ecd9"; g.fillRect(0, 0, w, h);
-    g.strokeStyle = "#7a5a34"; g.lineWidth = 5; g.strokeRect(12, 12, w - 24, h - 24);
+    // warm laid paper: an uneven cream tone, fine fibres, faint laid lines and a soft edge shadow
+    g.fillStyle = "#ece0c6"; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 18; k++) { const x = rand() * w, y = rand() * h, r = 40 + rand() * 140; const gr = g.createRadialGradient(x, y, 0, x, y, r); const t = rand() > 0.5; gr.addColorStop(0, t ? "rgba(255,248,232,.3)" : "rgba(196,170,128,.06)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }
+    for (let y = 0; y < h; y += 3) { g.fillStyle = `rgba(120,96,60,${0.018 + rand() * 0.02})`; g.fillRect(0, y, w, 1); }
+    for (let k = 0; k < 900; k++) { g.strokeStyle = `rgba(${rand() > 0.5 ? "110,86,52" : "255,250,238"},${0.06 + rand() * 0.1})`; g.lineWidth = 0.6; const x = rand() * w, y = rand() * h, a = rand() * 6.28, l = 2 + rand() * 7; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+    for (let k = 0; k < 160; k++) { g.fillStyle = `rgba(90,66,36,${0.05 + rand() * 0.12})`; g.fillRect(rand() * w, rand() * h, 1 + rand() * 1.5, 1 + rand() * 1.5); }
+    const edge = g.createLinearGradient(0, 0, 0, h); edge.addColorStop(0, "rgba(120,90,50,.12)"); edge.addColorStop(0.12, "rgba(0,0,0,0)"); edge.addColorStop(0.88, "rgba(0,0,0,0)"); edge.addColorStop(1, "rgba(120,90,50,.16)");
+    g.fillStyle = edge; g.fillRect(0, 0, w, h);
     const fit = (text, font, y, color) => {
       let size = font.size; g.fillStyle = color;
       const set = () => (g.font = `${font.style || ""} ${font.weight} ${size}px ${font.family}`);
@@ -305,6 +311,7 @@ for (let z = -6; z > -L; z -= 16) {
 // ---------- Bays: brick piers, clerestory glass, and the records ----------
 const bayZ = (i) => -ENTRY - i * BAY - BAY / 2 - (i >= HALF ? COURT : 0);
 const pierMat = M.brick(1, 6);
+const glassWest = M.glass.clone(), glassEast = M.glass.clone();   // each side glows on its own when the sun is on it
 for (const s of [-1, 1]) {
   for (let i = 0; i <= PER_SIDE + (TAIL ? 1 : 0); i++) {
     const z = i <= HALF ? -ENTRY - i * BAY : -ENTRY - (i - 1) * BAY - COURT;   // piers at every bay edge, both sides of the court
@@ -313,7 +320,7 @@ for (const s of [-1, 1]) {
   }
   for (let i = 0; i < PER_SIDE; i++) {
     const z = bayZ(i), x = s * (W / 2 - 0.03), gw = BAY - 1.3;
-    plane(gw, 0.82, M.glass, x, (RAIL + H) / 2 + 0.02, z, -s * Math.PI / 2);
+    plane(gw, 0.82, s < 0 ? glassWest : glassEast, x, (RAIL + H) / 2 + 0.02, z, -s * Math.PI / 2);
     box(0.04, 0.05, gw + 0.1, M.oak, x, RAIL + 0.13, z);
     box(0.04, 0.05, gw + 0.1, M.oak, x, H - 0.15, z);
     for (let k = -1; k <= 1; k += 2 / 3) box(0.04, 0.82, 0.04, M.oak, x, (RAIL + H) / 2 + 0.02, z + (k * gw) / 2);
@@ -544,45 +551,23 @@ for (let k = 0; k < 7; k++) {
   });
 }
 
-// koi circling the plinth: "Koi Fish" by SDPM Esare (CC-BY 4.0), bent side to side by a swim shader
+// koi circling the plinth
 {
-  const swimTime = { value: 0 };
-  animators.push((t) => { swimTime.value = t; });
-  for (let k = 0; k < 5; k++) {
-    const fish = new THREE.Group(); scene.add(fish);
-    placeModel("koi", { height: 0.13 + (k % 3) * 0.02 }).then((m) => {
-      m.traverse((o) => {
-        if (!o.isMesh) return;
-        o.castShadow = false;
-        o.material = o.material.clone();
-        o.material.roughness = 0.35;
-        const ph = { value: k * 1.9 };
-        // Work out the fish's own long axis (head to tail) and its thin side-to-side axis from the mesh itself
-        o.geometry.computeBoundingBox();
-        const bb = o.geometry.boundingBox, size = bb.getSize(new THREE.Vector3());
-        const axes = [0, 1, 2].sort((i, j) => size.getComponent(j) - size.getComponent(i));
-        const long = axes[0], side = axes[2], comp = ["x", "y", "z"];
-        const head = bb.max.getComponent(long), len = size.getComponent(long);
-        o.material.onBeforeCompile = (sh) => {
-          sh.uniforms.uT = swimTime; sh.uniforms.uPh = ph;
-          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uT; uniform float uPh;")
-            .replace("#include <begin_vertex>", `#include <begin_vertex>
-              float u = clamp((${head.toFixed(4)} - position.${comp[long]}) / ${len.toFixed(4)}, 0.0, 1.0);   // 0 at the head, 1 at the tail
-              transformed.${comp[side]} += sin(uT * 7.0 + uPh - u * 5.0) * ${(len * 0.16).toFixed(4)} * (0.15 + u * u);`);
-        };
-        o.material.customProgramCacheKey = () => `koi${long}${side}`;
-      });
-      m.rotation.y = Math.PI / 2;    // model swims along +x; point it along the group's +z
-      fish.add(m);
-    });
-    const speed = 0.22 + k * 0.045, phase = k * (Math.PI * 2 / 5) + 0.3, rx = 0.82 + (k % 2) * 0.14, rz = 0.78 - (k % 2) * 0.08, dirn = k % 3 === 0 ? -1 : 1;
-    const depth = 0.2 + (k % 3) * 0.03;
+  const koiMat = [0xe8742c, 0xf2efe6, 0xd9452b].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 }));
+  const spot = new THREE.MeshStandardMaterial({ color: 0xf6f1e8, roughness: 0.45 });
+  for (let k = 0; k < 4; k++) {
+    const fish = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), koiMat[k % 3]); body.scale.set(0.13, 0.035, 0.05); fish.add(body);
+    const patch = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), spot); patch.scale.set(0.05, 0.03, 0.04); patch.position.set(0.04, 0.012, 0); fish.add(patch);
+    const tail = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.07), new THREE.MeshStandardMaterial({ color: 0xf0a060, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
+    tail.position.x = -0.16; tail.rotation.x = Math.PI / 2; fish.add(tail);
+    scene.add(fish);
+    const speed = 0.28 + k * 0.05, phase = k * 1.7, rx = 0.86 + (k % 2) * 0.12, rz = 0.82 - (k % 2) * 0.1, dirn = k % 3 === 0 ? -1 : 1;
     animators.push((t) => {
-      const a = dirn * t * speed + phase + Math.sin(t * 0.3 + k) * 0.35;
-      const x = Math.cos(a) * rx, z = zS + Math.sin(a) * rz;
-      const nx = Math.cos(a + dirn * 0.05) * rx, nz = zS + Math.sin(a + dirn * 0.05) * rz;
-      fish.position.set(x, depth + Math.sin(t * 0.7 + k) * 0.015, z);
-      fish.rotation.y = Math.atan2(nx - x, nz - z);
+      const a = dirn * t * speed + phase + Math.sin(t * 0.3 + k) * 0.3;
+      fish.position.set(Math.cos(a) * rx, 0.2 + Math.sin(t + k) * 0.02, zS + Math.sin(a) * rz);
+      fish.rotation.y = -Math.atan2(Math.cos(a) * rz * dirn, -Math.sin(a) * rx * dirn);
+      tail.rotation.y = Math.sin(t * 9 + k) * 0.5;
     });
   }
 }
@@ -674,15 +659,45 @@ function skyColor(altDeg) {
 }
 const smooth = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-// Coloured patches of sun thrown through each clerestory window, onto the floor or the opposite wall.
-const patchMat = new THREE.MeshBasicMaterial({ map: (() => { const t = artGlassTex(); t.wrapS = THREE.RepeatWrapping; t.repeat.set(5, 1); return t; })(),
-  color: 0xffe2b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-const winY = (RAIL + H) / 2 + 0.02, winW = BAY - 1.3;
+// Sun through each clerestory window: the window's four corners are traced along the sunlight onto the floor or the
+// opposite wall, giving a coloured art-glass patch, and a faint beam of dusty light joins the window to its patch.
+const patchMat = new THREE.MeshBasicMaterial({ map: (() => { const t = artGlassTex(); return t; })(),
+  color: 0xffe2b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+const beamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+const winY = (RAIL + H) / 2 + 0.02, winW = BAY - 1.3, winH = 0.82;
 const patches = [];
 for (const sd of [-1, 1]) for (let i = 0; i < PER_SIDE; i++) {
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(winW, 1), patchMat); floor.rotation.set(-Math.PI / 2, 0, Math.PI / 2); scene.add(floor);
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(winW, 0.82), patchMat); wall.rotation.y = sd * Math.PI / 2; scene.add(wall);
-  patches.push({ sd, z: bayZ(i), floor, wall });
+  const pg = new THREE.BufferGeometry();
+  pg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(12), 3));
+  pg.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
+  pg.setIndex([0, 1, 2, 0, 2, 3]);
+  const patch = new THREE.Mesh(pg, patchMat); patch.frustumCulled = false; scene.add(patch);
+  // beam: 4 side quads from the window rectangle (alpha 1) to the patch (alpha 0)
+  const bg = new THREE.BufferGeometry();
+  bg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(8 * 3), 3));
+  const col = new Float32Array(8 * 4); for (let k = 0; k < 8; k++) col.set(k < 4 ? [1, 0.9, 0.75, 1] : [1, 0.9, 0.75, 0], k * 4);
+  bg.setAttribute("color", new THREE.BufferAttribute(col, 4));
+  bg.setIndex([0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]);
+  const beam = new THREE.Mesh(bg, beamMat); beam.frustumCulled = false; scene.add(beam);
+  patches.push({ sd, z: bayZ(i), patch, beam });
+}
+const corner = new THREE.Vector3(), hit = new THREE.Vector3();
+function traceWindow(p) {
+  const pos = p.patch.geometry.attributes.position, bpos = p.beam.geometry.attributes.position;
+  const wx = p.sd * (W / 2 - 0.03), far = -p.sd * (W / 2 - 0.035);
+  // which surface does the window's centre light up?
+  const tFloorC = (winY - 0.012) / sunDir.y, tWallC = (wx - far) / sunDir.x;
+  const onFloor = tFloorC < tWallC;
+  const cs = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  cs.forEach(([u, v], k) => {
+    corner.set(wx, winY + v * winH / 2, p.z + u * winW / 2);
+    const t = onFloor ? (corner.y - 0.012) / sunDir.y : (wx - far) / sunDir.x;
+    hit.copy(corner).addScaledVector(sunDir, -t);
+    if (!onFloor) hit.y = Math.max(0.02, hit.y);
+    pos.setXYZ(k, hit.x, hit.y, hit.z);
+    bpos.setXYZ(k, corner.x, corner.y, corner.z); bpos.setXYZ(k + 4, hit.x, hit.y, hit.z);
+  });
+  pos.needsUpdate = bpos.needsUpdate = true;
 }
 // Soft shafts of light under the glass roof
 const shaftTex = canvasTex(64, 256, (g, w, h) => {
@@ -712,7 +727,6 @@ function applySun() {
 
   roofMat.color.copy(sky);
   starMat.opacity = 1 - smooth(-14, -4, altDeg);
-  M.glass.color.copy(glassNight).lerp(glassDay.clone().multiply(new THREE.Color(1, 1, 1).lerp(sky, 0.35)), dayAmt);
   hemi.intensity = 0.8 + 0.6 * dayAmt;
   hemi.color.set(0xfff0d2).lerp(sky, 0.25 * dayAmt);
   daylight.color.copy(sky).lerp(sunColor, sunUp); daylight.intensity = 2.5 + 13.5 * dayAmt;
@@ -723,23 +737,17 @@ function applySun() {
   sunLight.visible = sunUp > 0;
   scene.background.copy(sky).multiplyScalar(0.25);
 
-  // window patches
-  patchMat.color.copy(sunColor);
-  patchMat.opacity = 0.32 * sunUp;
+  // windows: the sunny side's art glass glows; each window throws a patch and a beam
+  const east = THREE.MathUtils.clamp(sunDir.x * 3, -1, 1) * sunUp;
+  const baseGlass = glassNight.clone().lerp(glassDay.clone().multiply(new THREE.Color(1, 1, 1).lerp(sky, 0.35)), dayAmt);
+  glassEast.color.copy(baseGlass).multiplyScalar(1 + 1.4 * Math.max(0, east));
+  glassWest.color.copy(baseGlass).multiplyScalar(1 + 1.4 * Math.max(0, -east));
+  patchMat.color.copy(sunColor); patchMat.opacity = 0.75 * sunUp;
+  beamMat.color.copy(sunColor); beamMat.opacity = 0.07 * sunUp;
   for (const p of patches) {
-    const facing = sunDir.x * p.sd;                    // sun on this side of the building?
-    p.floor.visible = p.wall.visible = false;
-    if (sunUp <= 0 || facing <= 0.05) continue;
-    const wx = p.sd * (W / 2), k = winY / sunDir.y;
-    const fx = wx - sunDir.x * k, fz = p.z - sunDir.z * k;
-    if (Math.abs(fx) < W / 2 - 0.2) {
-      p.floor.visible = true;
-      p.floor.position.set(fx, 0.012, fz);
-      p.floor.scale.set(1, Math.min(4, 0.82 * Math.abs(sunDir.x) / sunDir.y), 1);
-    } else {
-      const kw = W / Math.abs(sunDir.x), wy = winY - sunDir.y * kw;
-      if (wy > 0.1) { p.wall.visible = true; p.wall.position.set(-p.sd * (W / 2 - 0.035), wy, p.z - sunDir.z * kw); }
-    }
+    const lit = sunUp > 0 && sunDir.x * p.sd > 0.05 && sunDir.y > 0.02;
+    p.patch.visible = p.beam.visible = lit;
+    if (lit) traceWindow(p);
   }
   shaftMat.color.copy(sunColor);
   const len = (H + 0.5) / Math.max(sunDir.y, 0.2);
@@ -749,6 +757,8 @@ function applySun() {
     sh.rotateX(Math.PI / 2);                           // turn the planes' height axis onto the beam
     sh.scale.set(1, Math.min(len, 9), 1);
   }
+  if (Q.has("debugsun")) document.body.dataset.sun = JSON.stringify({ sunDir: sunDir.toArray().map((v) => +v.toFixed(2)), sunUp, lit: patches.filter((p) => p.patch.visible).length,
+    first: patches.find((p) => p.patch.visible)?.patch.geometry.attributes.position.array.slice(0, 6) });
   const intro = document.getElementById("buffaloTime");
   if (intro) intro.textContent = `Lit by the sky over Buffalo, where it's ${buffaloClock(date)}.`;
 }
@@ -758,16 +768,18 @@ animators.push((t) => { shaftMat.opacity = sunUp * (0.07 + 0.025 * Math.sin(t * 
 
 // ---------- Records on the wall ----------
 const glow = glowTex();
+// Chrome records: brushed silver with fine grooves that catch the light, and a gold centre label
 const vinylTex = canvasTex(512, 512, (g, w) => {
-  g.fillStyle = "#0d0c0b"; g.beginPath(); g.arc(w / 2, w / 2, w / 2, 0, Math.PI * 2); g.fill();
-  for (let r = 70; r < w / 2 - 4; r += 3) { g.strokeStyle = `rgba(255,255,255,${0.03 + rand() * 0.05})`; g.lineWidth = 1; g.beginPath(); g.arc(w / 2, w / 2, r, 0, Math.PI * 2); g.stroke(); }
-  const sheen = g.createLinearGradient(0, 0, w, w); sheen.addColorStop(0.35, "rgba(255,255,255,0)"); sheen.addColorStop(0.5, "rgba(255,255,255,.12)"); sheen.addColorStop(0.65, "rgba(255,255,255,0)");
-  g.fillStyle = sheen; g.beginPath(); g.arc(w / 2, w / 2, w / 2 - 2, 0, Math.PI * 2); g.fill();
-  g.fillStyle = "#b8862f"; g.beginPath(); g.arc(w / 2, w / 2, 66, 0, Math.PI * 2); g.fill();
-  g.fillStyle = "#0d0c0b"; g.beginPath(); g.arc(w / 2, w / 2, 6, 0, Math.PI * 2); g.fill();
+  const c = w / 2;
+  const base = g.createRadialGradient(c, c, 60, c, c, c); base.addColorStop(0, "#d9dde2"); base.addColorStop(1, "#aab0b8");
+  g.fillStyle = base; g.beginPath(); g.arc(c, c, c, 0, Math.PI * 2); g.fill();
+  for (let r = 70; r < c - 4; r += 2) { const v = rand(); g.strokeStyle = v > 0.5 ? `rgba(255,255,255,${0.1 + v * 0.15})` : `rgba(40,45,55,${0.05 + v * 0.12})`; g.lineWidth = 1; g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.stroke(); }
+  for (const r of [120, 170, 205]) { g.strokeStyle = "rgba(60,64,72,.45)"; g.lineWidth = 2; g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.stroke(); }   // gaps between tracks
+  g.fillStyle = "#b8862f"; g.beginPath(); g.arc(c, c, 66, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "#0d0c0b"; g.beginPath(); g.arc(c, c, 6, 0, Math.PI * 2); g.fill();
 });
 const discGeo = new THREE.CircleGeometry(0.6, 64);
-const discMat = new THREE.MeshStandardMaterial({ map: vinylTex, roughness: 0.35, metalness: 0.2, transparent: true, alphaTest: 0.5 });
+const discMat = new THREE.MeshStandardMaterial({ map: vinylTex, roughness: 0.22, metalness: 1, envMap: scene.environment, envMapIntensity: 2.6, transparent: true, alphaTest: 0.5 });
 const lampGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe7b8).multiplyScalar(1.6), side: THREE.DoubleSide });
 const frameGeo = new THREE.BoxGeometry(1.36, 1.36, 0.07);
 const coverGeo = new THREE.PlaneGeometry(1.08, 1.08);
@@ -806,7 +818,7 @@ albums.forEach((a, idx) => {
   // vinyl that slides out and spins while the song plays
   const disc = new THREE.Mesh(discGeo, discMat); disc.position.set(0, 0, 0.015); g.add(disc);
   // plaque
-  const plaqueMat = new THREE.MeshBasicMaterial({ map: plaqueTex(a, idx + 1), color: 0xf2eadb });
+  const plaqueMat = new THREE.MeshStandardMaterial({ map: plaqueTex(a, idx + 1), roughness: 0.95, metalness: 0, emissive: 0x2a2418, emissiveMap: null });
   const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.275), plaqueMat);
   plaque.position.set(1.22, -0.36, 0.026); g.add(plaque);
   const back = new THREE.Mesh(new THREE.BoxGeometry(0.69, 0.32, 0.03), M.oak); back.position.set(1.22, -0.36, 0.008); g.add(back);
@@ -913,6 +925,10 @@ renderer.domElement.addEventListener("click", () => {
 const keys = {};
 addEventListener("keydown", (e) => {
   keys[e.code] = true;
+  if (!started) {   // the intro menu answers to 1, 2, 3 like an old guide screen
+    const b = { Digit1: "enter", Digit2: "ownSpotify", Digit3: "ownApple" }[e.code];
+    if (b && !document.getElementById(b).disabled) document.getElementById(b).click();
+  }
   if (e.code === "KeyG" && started) toggleGuide();
   if (e.code === "Space" && started) { e.preventDefault(); jumpQueued = true; }
 });
@@ -969,8 +985,8 @@ async function hangCollection(list) {
 const ownStatus = document.getElementById("ownStatus"), whoseBtn = document.getElementById("whoseBtn");
 whoseBtn.addEventListener("click", () => { hangCollection(albums); localStorage.removeItem("lg_own"); });
 async function hangOwn(cands, who) {
-  ownStatus.textContent = `Choosing a varied 24 from your ${who} listening…`;
-  const picks = await addPreviews(pickDiverse(cands, paintings.length));
+  ownStatus.textContent = `Finding your top albums of the year on ${who}…`;
+  const picks = await addPreviews(pickTopAlbums(cands, paintings.length));
   // not enough history yet? top up with Ben's records
   const fill = albums.filter((a) => !picks.some((p) => p.song === a.song && p.artist === a.artist));
   const list = [...picks, ...fill].slice(0, paintings.length);
@@ -982,8 +998,8 @@ document.getElementById("ownSpotify").addEventListener("click", () => connectSpo
 document.getElementById("ownApple").addEventListener("click", async () => {
   try { ownStatus.textContent = "Opening Apple Music…"; await hangOwn(await connectApple(), "Apple Music"); } catch (e) { ownStatus.textContent = e.message || "Apple Music sign-in didn't complete."; }
 });
-// ?demoown runs the whole "your gallery" flow on Ben's records with their previews removed (to exercise the picker and iTunes lookup)
-if (Q.has("demoown")) hangOwn(albums.map((a, i) => ({ ...a, preview: null, artistId: a.artist, albumId: a.album, term: ["short_term", "medium_term", "long_term", "recent"][i % 4], rank: i * 2, genres: [] })), "demo");
+// ?demoown runs the whole "your gallery" flow on Ben's records with their previews removed (to exercise the album ranking and iTunes lookup)
+if (Q.has("demoown")) hangOwn(albums.map((a, i) => ({ ...a, preview: null, albumId: a.album, weight: 24 - i, rank: i })), "demo");
 finishSpotifyLogin().then((c) => c && hangOwn(c, "Spotify")).catch((e) => { ownStatus.textContent = e.message; });
 { const saved = JSON.parse(localStorage.getItem("lg_own") || "null"); if (saved?.length === paintings.length) hangCollection(saved).then(() => { ownStatus.textContent = "Your records are on the walls. (Guide → Back to Ben's records to switch.)"; }); }
 function toggleGuide() {
@@ -1107,6 +1123,8 @@ tick();
 function applyStartView() {
 if (location.hash === "#conservatory") { camera.position.set(-1.3, EYE, CONS + 2.6); camera.lookAt(0, 1.9, zC); }
 if (location.hash === "#fireplace") { camera.position.set(0.4, EYE, -3.4); camera.lookAt(0, 1.0, -0.5); }
+if (location.hash === "#windows") { camera.position.set(-2.6, EYE, -14); camera.lookAt(3.5, 2.2, -19); }
+if (location.hash === "#floor") { camera.position.set(-3.5, 3.2, -10); camera.lookAt(0, 0, -22); }
 if (location.hash === "#pool") { camera.position.set(1.0, 1.25, zS + 1.9); camera.lookAt(0.3, 0.2, zS + 0.6); }
 if (location.hash === "#statue") { camera.position.set(-1.6, EYE, zC + 3.3); camera.lookAt(0, 1.9, zC); }
 }

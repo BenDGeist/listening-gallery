@@ -5,10 +5,10 @@ A small 3D gallery of 24 favourite records, styled after Frank Lloyd Wright's Da
 ## Run it
 
 ```sh
-python3 -m http.server 8000
+python3 serve.py
 ```
 
-Then open http://localhost:8000. A local server is needed because the page uses JavaScript modules.
+Then open http://localhost:8765. A local server is needed because the page uses JavaScript modules.
 
 The previews play in a plain audio player, so visitors never see a Spotify sign-in prompt.
 
@@ -18,13 +18,9 @@ Change `albums.js`. Each entry needs the song, artist, album, Spotify track ID, 
 
 ## Hang your own records
 
-The intro card has optional **Spotify** and **Apple Music** links. Nobody is asked to sign in unless they click one. After signing in, the walls are re-hung with 24 of the visitor's songs, picked for variety:
+The intro page has optional **Spotify** and **Apple Music** choices. Nobody is asked to sign in unless they pick one. After signing in, the walls are re-hung with the visitor's **24 most-played albums of the past year**, each with the song from it they played most.
 
-- one song per artist and one per album
-- a mix of recent favourites, mid-rotation songs and deep cuts, drawn from the last month, six months and all time, plus recent plays
-- genres spread across the walls, so one genre doesn't take over
-
-Missing previews are filled in from the iTunes Search API. The open Guide has a "Back to Ben's records" link.
+Neither service has a public Wrapped API, so the ranking is rebuilt from the visitor's top tracks over the past year (Spotify's long-term range), liked songs saved in the past year, and recent plays (or Apple Music's heavy rotation, library and recent plays). Singles are skipped. Missing previews are filled in from the iTunes Search API, and the Guide has a "Back to Ben's records" link.
 
 To switch it on, fill in `config.js`:
 
@@ -48,7 +44,6 @@ Handy start points: `#fireplace`, `#conservatory`, `#statue` and `#pool`.
 ## Credits
 
 - Rendering: [three.js](https://threejs.org), [postprocessing](https://github.com/pmndrs/postprocessing) and [n8ao](https://github.com/N8python/n8ao), all MIT.
-- Koi: "Koi Fish" by SDPM Esare on Sketchfab, CC-BY 4.0, via Objaverse.
 - Lily pads: Kenney Nature Kit, CC0.
 - Vase and brass candlesticks by the fireplace: Poly Haven, CC0.
-- Everything else (the building, plants, statue and fire) is built in code.
+- Everything else (the building, plants, statue, koi and fire) is built in code.
