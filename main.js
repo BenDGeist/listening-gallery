@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { Sky } from "three/addons/objects/Sky.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, VignetteEffect, NoiseEffect, BlendFunction, HueSaturationEffect } from "postprocessing";
 import { N8AOPostPass } from "n8ao";
@@ -71,14 +72,14 @@ camera.lookAt(0, EYE, -20);
 const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType });
 composer.addPass(new RenderPass(scene, camera));
 const aoPass = new N8AOPostPass(scene, camera, innerWidth, innerHeight);
-Object.assign(aoPass.configuration, { aoRadius: 0.9, distanceFalloff: 0.35, intensity: 1.8, halfRes: !RETRO, depthAwareUpsampling: true, gammaCorrection: false });
+Object.assign(aoPass.configuration, { aoRadius: 0.9, distanceFalloff: 0.35, intensity: 1.8, halfRes: true, depthAwareUpsampling: true, gammaCorrection: false });
 aoPass.setQualityMode("Medium");
 if (!Q.has("noao")) composer.addPass(aoPass);
 const bloom = new BloomEffect({ intensity: 0.85, luminanceThreshold: 0.82, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.72 });
 // A warm grade, then (by default) the retro pixel-and-dither finish
 composer.addPass(new EffectPass(camera, bloom, new VignetteEffect({ offset: 0.3, darkness: 0.5 }), new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }),
-  new HueSaturationEffect({ saturation: 0.12, hue: 0.0 }), ...(RETRO ? [new RetroEffect({ levels: 22 })] : [])));
-if (!RETRO) composer.addPass(new EffectPass(camera, new SMAAEffect()));
+  new HueSaturationEffect({ saturation: 0.12, hue: 0.0 }), ...(RETRO && !PHONE ? [new RetroEffect({ levels: 22 })] : [])));
+if (!RETRO || PHONE) composer.addPass(new EffectPass(camera, new SMAAEffect()));   // smooth edges wherever the retro pixels are off
 
 // ---------- Procedural textures ----------
 function canvasTex(w, h, draw, repeat) {
@@ -280,11 +281,11 @@ const M = {
 
 const box = (w, h, d, mat, x, y, z, parent = scene) => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  m.position.set(x, y, z); parent.add(m); return m;
+  m.position.set(x, y, z); parent.add(m); m.userData.fixed = parent === scene; return m;
 };
 const plane = (w, h, mat, x, y, z, ry = 0, rx = 0) => {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-  m.position.set(x, y, z); m.rotation.set(rx, ry, 0); scene.add(m); return m;
+  m.position.set(x, y, z); m.rotation.set(rx, ry, 0); scene.add(m); m.userData.fixed = true; return m;
 };
 
 // ---------- Shell ----------
@@ -660,18 +661,19 @@ const hourParam = new URLSearchParams(location.search).get("hour");
 // cast shadows everywhere except through the clerestory openings, so sunlight only enters where the windows are.
 const sunLight = new THREE.DirectionalLight(0xfff0d6, 0);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(4096, 4096);
+sunLight.shadow.mapSize.set(DIRECT_THROUGH_GLASS ? 4096 : 2048, DIRECT_THROUGH_GLASS ? 4096 : 2048);
 sunLight.shadow.bias = -0.0004; sunLight.shadow.normalBias = 0.03;
-const SHADOW_R = Q.has("sr") ? parseFloat(Q.get("sr")) : L / 2 + 4;   // one shadow map covers the whole building
+// direct sun only lands under the conservatory's clear roof, so its shadow map only needs to cover that room
+const SHADOW_R = DIRECT_THROUGH_GLASS ? L / 2 + 4 : Math.max(W, COURT) / 2 + 3;
 Object.assign(sunLight.shadow.camera, { left: -SHADOW_R, right: SHADOW_R, top: SHADOW_R, bottom: -SHADOW_R, near: 1, far: 2 * SHADOW_R + 80 });
 sunLight.shadow.camera.updateProjectionMatrix();
 scene.add(sunLight); scene.add(sunLight.target);
 // Bounce light: sun landing on the floor or a wall lights up what's around it, warm and soft
-const bounces = Array.from({ length: 2 }, () => { const b = new THREE.PointLight(0xffd8a8, 0, 6, 2); scene.add(b); return b; });
+const bounces = [];   // (bounce lights removed: they were always off but still cost every pixel)
 let bounceK = 0;
 const SUN_K = Q.has("sun") ? parseFloat(Q.get("sun")) : 3.2;
 function followSun() {
-  const fz = SHADOW_R >= L / 2 ? zMid : Math.round((camera.position.z - SHADOW_R * 0.5) / 0.5) * 0.5;
+  const fz = DIRECT_THROUGH_GLASS ? zMid : zC;
   sunLight.target.position.set(0, 1, fz); sunLight.target.updateMatrixWorld();
   sunLight.position.copy(sunLight.target.position).addScaledVector(sunDir, SHADOW_R + 40);
 }
@@ -864,7 +866,7 @@ function applySun() {
   daylight.color.copy(sky).lerp(sunColor, sunUp); daylight.intensity = 2.5 + 13.5 * dayAmt;
   skyFill.intensity = 1 + 4 * dayAmt;
   sunLight.color.copy(sunColor); sunLight.intensity = SUN_K * air.power * sunUp;
-  sunLight.visible = sunUp > 0; followSun();
+  sunLight.visible = sunUp > 0; followSun(); renderer.shadowMap.needsUpdate = true;
   bounceK = SUN_K * air.power * sunUp; for (const b of bounces) b.color.copy(sunColor).lerp(new THREE.Color(0xffd8a8), 0.4);
   scene.background.copy(sky).multiplyScalar(0.25);
 
@@ -1061,15 +1063,18 @@ function showNow(i, label) {
 function playIndex(i) {
   if (i === current) return;
   current = i;
-  if (shown !== i) { audio.src = collection[i].preview || ""; if (!collection[i].preview) { showNow(i, "No preview for this one"); shown = i; current = i; return; } shown = i; audio.volume = 0; }
+  if (shown !== i) { audio.muted = false; audio.src = collection[i].preview || ""; if (!collection[i].preview) { showNow(i, "No preview for this one"); shown = i; current = i; return; } shown = i; audio.volume = 0; }
   targetVol = 1;
   showNow(i, `No. ${String(i + 1).padStart(2, "0")} · Now playing`);
   audio.play().catch((e) => console.warn("Preview blocked", e));
 }
+// iPhones ignore audio.volume (it always reads 1), so the fade can't run there; pause straight away instead
+const canFade = (() => { const a = new Audio(); a.volume = 0.5; return a.volume === 0.5; })();
 function pauseAll() {
   if (current === -1) return;
   current = -1;
   targetVol = 0;                       // fade out in the loop, then pause
+  if (!canFade) audio.pause();
   nowLabel.textContent = "Paused · look at a record to listen";
 }
 audio.addEventListener("play", () => { npToggle.textContent = "❚❚"; });
@@ -1093,7 +1098,16 @@ const isTouch = PHONE;
 let started = false;
 
 function showHud(on) { crosshair.style.display = hint.style.display = guideBtn.style.display = on ? "block" : "none"; }
+// Phones only let a page play sound after a tap. Playing a moment of silence on the Enter tap "unlocks" the player,
+// so later, looking at a record can start its song by itself.
+const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+function unlockAudio() {
+  if (audio.src) return;
+  audio.src = SILENCE; audio.muted = true;
+  audio.play().then(() => { audio.pause(); audio.muted = false; }).catch(() => { audio.muted = false; });
+}
 document.getElementById("enter").addEventListener("click", () => {
+  unlockAudio();
   if (!location.hash) { camera.position.set(0, EYE, -2.6); camera.rotation.set(0, 0, 0, "YXZ"); }
   else applyStartView();
   placePlayer();
@@ -1245,12 +1259,59 @@ scene.traverse((o) => {
   o.receiveShadow = true;
   if (!walls.includes(o) && o.material !== M.floor && o.material !== rugMat) o.castShadow = true;
 });
+
+// Batch the fixed architecture (walls, beams, piers, mullions, frames, benches…): every box and plane that never moves is
+// merged into one mesh per material, so the GPU gets a few dozen draw calls instead of hundreds. Looks identical.
+{
+  const buckets = new Map();
+  for (const o of scene.children) {
+    if (!o.isMesh || !o.userData.fixed || o.material.transparent || !o.frustumCulled) continue;
+    const k = `${o.material.uuid}|${o.castShadow}|${o.receiveShadow}|${o.renderOrder}`;
+    if (!buckets.has(k)) buckets.set(k, []); buckets.get(k).push(o);
+  }
+  let merged = 0;
+  for (const list of buckets.values()) {
+    if (list.length < 2) continue;
+    const geos = list.map((o) => { o.updateMatrixWorld(); const g = o.geometry.index ? o.geometry.clone() : o.geometry.clone(); g.applyMatrix4(o.matrixWorld); for (const n of Object.keys(g.attributes)) if (!["position", "normal", "uv"].includes(n)) g.deleteAttribute(n); return g; });
+    const g = mergeGeometries(geos);
+    if (!g) continue;
+    const one = new THREE.Mesh(g, list[0].material);
+    one.castShadow = list[0].castShadow; one.receiveShadow = list[0].receiveShadow; one.renderOrder = list[0].renderOrder;
+    scene.add(one);
+    for (const o of list) { scene.remove(o); o.geometry.dispose(); }
+    merged += list.length;
+  }
+  if (Q.has("fps")) console.log("merged", merged, "fixed meshes into", buckets.size, "batches");
+}
+// Sun shadows only change when the sun moves or something sways in the conservatory, so redraw them only then
+if (!DIRECT_THROUGH_GLASS) {
+  renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
+  animators.push(() => { if (Math.abs(camera.position.z - zC) < 24 && sunLight.visible) renderer.shadowMap.needsUpdate = true; });
+}
+if (Q.has("fps")) renderer.info.autoReset = false;
+if (Q.has("meshstats")) setTimeout(() => {
+  let direct = 0; const groups = {};
+  for (const c of scene.children) {
+    if (c.isMesh) { direct++; groups.__directTris = (groups.__directTris || 0) + Math.round((c.geometry.index ? c.geometry.index.count : c.geometry.attributes.position.count) / 3); continue; }
+    let n = 0, tris = 0; c.traverse((o) => { if (o.isMesh) { n++; tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; } });
+    if (n) { const k = (c.name || c.type) + ":" + (c.userData.kind || ""); groups[k] = groups[k] || [0, 0, 0]; groups[k][0]++; groups[k][1] += n; groups[k][2] += Math.round(tris); }
+  }
+  const heavy = []; scene.traverse((o) => { if (o.isMesh || o.isPoints || o.isInstancedMesh) { const t = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3 * (o.count || 1); if (t > 3000) heavy.push([o.name || o.geometry.type, Math.round(t), o.material?.type, o.castShadow]); } });
+  document.body.dataset.ms = JSON.stringify({ direct, groups, heavy: heavy.sort((a, b) => b[1] - a[1]).slice(0, 15) });
+}, 4000);
 const fpsEl = new URLSearchParams(location.search).has("fps") ? Object.assign(document.body.appendChild(document.createElement("div")), { id: "fps", style: "position:fixed;left:8px;top:8px;z-index:20;font:12px monospace;color:#fff;background:#0008;padding:2px 6px" }) : null;
 let fpsN = 0, fpsT = 0;
 function tick() {
   if (document.hidden) { clock.getDelta(); requestAnimationFrame(tick); return; }
   followSun();   // don't burn the GPU in a background tab
-  if (fpsEl) { fpsN++; const now = performance.now(); if (now - fpsT > 1000) { fpsEl.textContent = `${Math.round(fpsN * 1000 / (now - fpsT))} fps`; fpsN = 0; fpsT = now; } }
+  if (fpsEl) {
+    fpsN++; const now = performance.now();
+    if (now - fpsT > 1000) {
+      const inf = renderer.info; let lights = 0, meshes = 0, casters = 0; scene.traverse((o) => { if (o.isLight && o.visible) lights++; if (o.isMesh) { meshes++; if (o.castShadow) casters++; } });
+      fpsEl.textContent = `${Math.round(fpsN * 1000 / (now - fpsT))} fps · ${Math.round(inf.render.calls / fpsN)} calls · ${Math.round(inf.render.triangles / fpsN / 1000)}k tris · ${lights} lights · ${meshes} meshes · ${casters} casters · ${inf.programs.length} shaders`;
+      fpsN = 0; fpsT = now; inf.reset();
+    }
+  }
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
   const active = controls.isLocked || (isTouch && started);
