@@ -70,6 +70,15 @@
       <div class="sub">Inspired by Wright's Martin House</div>
       <h1>The Listening Gallery</h1>
       <p id="buffaloTime" class="time"></p>
+      <script>
+        // show Buffalo's time straight away, before the 3D scene has downloaded (?hour= previews another time)
+        (function () {
+          var q = new URLSearchParams(location.search).get("hour"), t;
+          if (q != null && !isNaN(parseFloat(q))) { var hr = parseFloat(q), h = Math.floor(hr), m = Math.round((hr - h) * 60); t = ((h + 11) % 12 + 1) + ":" + String(m).padStart(2, "0") + (h < 12 ? " am" : " pm"); }
+          else t = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }).format(new Date()).toLowerCase();
+          document.getElementById("buffaloTime").textContent = "Lit by the sky over Buffalo, where it's " + t + ".";
+        })();
+      </script>
       <p class="lede">My top albums of 2026 and my favorite song on each. Take a stroll through the gallery to give them a listen.</p>
       <button class="enter" id="enter" disabled>Enter the gallery</button>
       <div id="loading">Hanging the records…</div>
