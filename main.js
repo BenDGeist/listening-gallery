@@ -796,7 +796,17 @@ const glow = glowTex();
 const vinylTex = canvasTex(512, 512, (g, w) => {
   const c = w / 2;
   g.fillStyle = "#111012"; g.beginPath(); g.arc(c, c, c, 0, Math.PI * 2); g.fill();
-  for (let r = 70; r < c - 4; r += 2) { g.strokeStyle = `rgba(255,255,255,${0.02 + rand() * 0.035})`; g.lineWidth = 1; g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.stroke(); }
+  // grooves whose sheen varies around the disc (two soft bright sweeps plus a few uneven streaks), so the spin reads at a glance
+  const streaks = Array.from({ length: 5 }, () => [rand() * Math.PI * 2, 0.08 + rand() * 0.15, 0.3 + rand() * 0.5]);
+  for (let r = 70; r < c - 4; r += 2) {
+    const base = 0.02 + rand() * 0.03;
+    for (let k = 0; k < 96; k++) {
+      const a0 = (k / 96) * Math.PI * 2, a1 = ((k + 1.05) / 96) * Math.PI * 2;
+      let sheen = Math.pow(Math.max(0, Math.cos(2 * a0 + 0.4)), 6) * 0.22;
+      for (const [sa, w, amt] of streaks) { const d = Math.atan2(Math.sin(a0 - sa), Math.cos(a0 - sa)); sheen += Math.exp(-(d * d) / (w * w * 0.02)) * 0.12 * amt; }
+      g.strokeStyle = `rgba(255,255,255,${base + sheen})`; g.lineWidth = 1; g.beginPath(); g.arc(c, c, r, a0, a1); g.stroke();
+    }
+  }
   for (const r of [125, 175, 210]) { g.strokeStyle = "rgba(0,0,0,.6)"; g.lineWidth = 2; g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.stroke(); }
   g.fillStyle = "#c9b48e"; g.beginPath(); g.arc(c, c, 66, 0, Math.PI * 2); g.fill();
   g.fillStyle = "#111012"; g.beginPath(); g.arc(c, c, 6, 0, Math.PI * 2); g.fill();
@@ -846,8 +856,8 @@ albums.forEach((a, idx) => {
   // plaque
   const plaqueMat = new THREE.MeshStandardMaterial({ map: plaqueTex(a, idx + 1), roughness: 0.95, metalness: 0, emissive: 0x2a2418, emissiveMap: null });
   const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.275), plaqueMat);
-  plaque.position.set(1.7, -0.5, 0.026); g.add(plaque);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(0.69, 0.32, 0.03), M.oak); back.position.set(1.7, -0.5, 0.008); g.add(back);
+  plaque.position.set(1.22, -0.36, 0.026); g.add(plaque);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.69, 0.32, 0.03), M.oak); back.position.set(1.22, -0.36, 0.008); g.add(back);
 
   const center = new THREE.Vector3(); cover.getWorldPosition(center);
   const normal = new THREE.Vector3(-side, 0, 0);
@@ -1131,7 +1141,7 @@ function tick() {
   for (const p of paintings) {
     const on = p.idx === current && !audio.paused;
     p.pool.intensity += ((on ? 1.8 : 1) - p.pool.intensity) * 0.06;
-    p.slide += ((on ? 0.92 : 0) - p.slide) * (1 - Math.exp(-dt * 3));
+    p.slide += ((on ? 0.58 : 0) - p.slide) * (1 - Math.exp(-dt * 3));
     p.disc.position.x = p.slide;
     if (p.slide > 0.01) p.disc.rotation.z -= dt * 3.5 * Math.min(1, p.slide * 3);   // 33⅓ rpm
   }
