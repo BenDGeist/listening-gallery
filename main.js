@@ -444,6 +444,15 @@ const roofTex = canvasTex(256, 256, (g, w, h) => {
   g.strokeStyle = "#5a3a22"; g.lineWidth = 10; g.strokeRect(0, 0, w, h);
 }, [9, 7]);
 roofMat.map = roofTex;
+// the roof's west slope glows like the west windows and its east slope like the east windows, blending across the ridge
+const roofSides = { west: { value: new THREE.Color(1, 1, 1) }, east: { value: new THREE.Color(1, 1, 1) } };
+roofMat.onBeforeCompile = (sh) => {
+  sh.uniforms.roofWest = roofSides.west; sh.uniforms.roofEast = roofSides.east;
+  sh.vertexShader = sh.vertexShader.replace("void main() {", "varying float vRoofX;\nvoid main() {")
+    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRoofX = (modelMatrix * vec4(position, 1.0)).x;");
+  sh.fragmentShader = sh.fragmentShader.replace("void main() {", "uniform vec3 roofWest; uniform vec3 roofEast; varying float vRoofX;\nvoid main() {")
+    .replace("#include <map_fragment>", `#include <map_fragment>\ndiffuseColor.rgb *= mix(roofWest, roofEast, smoothstep(${(-W / 2 * 0.9).toFixed(2)}, ${(W / 2 * 0.9).toFixed(2)}, vRoofX));`);
+};
 {
   const apex = [0, H + 1.9, zC];
   const c = [[-W / 2, H, zA], [W / 2, H, zA], [W / 2, H, zB], [-W / 2, H, zB]];
@@ -881,6 +890,11 @@ function applySun() {
   const sunWest = sunDir.x < 0 ? 1 : 0;
   glassEast.color.copy(baseGlass).lerp(sunColor, Math.min(1, 1.6 * Math.max(0, east) + golden * (1 - sunWest))).lerp(duskCol, 0.8 * dusk).multiplyScalar(skyGlow + 2.2 * Math.max(0, east) + 1.2 * dusk);
   glassWest.color.copy(baseGlass).lerp(sunColor, Math.min(1, 1.6 * Math.max(0, -east) + golden * sunWest)).lerp(duskCol, 0.8 * dusk).multiplyScalar(skyGlow + 2.2 * Math.max(0, -east) + 1.2 * dusk);
+  // roof slopes: the sky colour, pulled toward the colour of the windows on that side (and fully the sky at night)
+  const glassBright = (c) => c.clone().multiplyScalar(1.1 / Math.max(1.1, c.r, c.g, c.b));
+  const roofBase = roofMat.color.clone(); roofMat.color.set(1, 1, 1);
+  roofSides.west.value.copy(roofBase).lerp(glassBright(glassWest.color), 0.75 * dayAmt);
+  roofSides.east.value.copy(roofBase).lerp(glassBright(glassEast.color), 0.75 * dayAmt);
   // electric light: fixtures sit low while there's daylight, so the room dims at dusk until the lights come up
   for (const c of ceilLights) c.intensity = 4 + 8 * lampsOn;
   M.ceilGlass.color.set(0xffe2a8).multiplyScalar(0.8 + 0.7 * lampsOn);
