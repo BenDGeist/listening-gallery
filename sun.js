@@ -35,3 +35,16 @@ export function buffaloDate(hour = null) {
   return new Date(Date.UTC(+p.year, +p.month - 1, +p.day, h, mi) - offsetMinutes(now, BUFFALO.tz) * 60000);
 }
 export const buffaloClock = (date) => new Intl.DateTimeFormat("en-US", { timeZone: BUFFALO.tz, hour: "numeric", minute: "2-digit" }).format(date).toLowerCase();
+
+// Today's sunrise and sunset in Buffalo (when the sun's top edge crosses the horizon, -0.833°), found by stepping through the day.
+export function sunTimes(date) {
+  const midnight = buffaloDate(0).valueOf(), alt = (t) => sunPosition(new Date(t)).altitude * 180 / Math.PI + 0.833;
+  let rise = null, set = null, prev = alt(midnight);
+  for (let t = midnight + 120000; t <= midnight + 864e5; t += 120000) {
+    const a = alt(t);
+    if (prev < 0 && a >= 0 && rise == null) rise = t;
+    if (prev >= 0 && a < 0) set = t;
+    prev = a;
+  }
+  return { sunrise: rise, sunset: set };
+}

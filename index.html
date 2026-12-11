@@ -109,7 +109,12 @@
   <script type="module">
     // version.txt is never cached, so every visit loads the newest build (GitHub Pages caches pages for 10 minutes)
     const v = await fetch("./version.txt", { cache: "no-store" }).then((r) => r.text()).catch(() => String(Date.now()));
-    import(`./main.js?v=${v.trim()}`);
+    import(`./main.js?v=${v.trim()}`).then(() => sessionStorage.removeItem("lg_retry")).catch((e) => {
+      // a dropped download on the first visit after an update: try once more with a fresh page
+      if (!sessionStorage.getItem("lg_retry")) { sessionStorage.setItem("lg_retry", "1"); location.reload(); }
+      else document.getElementById("loading").textContent = "Couldn't load the gallery. Try refreshing.";
+      console.error(e);
+    });
   </script>
 </body>
 </html>

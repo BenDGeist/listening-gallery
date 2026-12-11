@@ -1,12 +1,13 @@
 import * as THREE from "three";
 import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { Sky } from "three/addons/objects/Sky.js";
 import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, VignetteEffect, NoiseEffect, BlendFunction, HueSaturationEffect } from "postprocessing";
 import { N8AOPostPass } from "n8ao";
 import { albums } from "./albums.js?v=4";
 import { makePlant, plantTime } from "./plants.js?v=4";
-import { sunPosition, buffaloDate, buffaloClock } from "./sun.js?v=4";
+import { sunPosition, buffaloDate, buffaloClock, sunTimes } from "./sun.js?v=5";
 import { world, solid, makePlayer } from "./physics.js?v=4";
 import { placeModel } from "./models.js?v=4";
 import { buildFireplace } from "./fireplace.js?v=4";
@@ -282,8 +283,8 @@ plane(2.6, -CONS - 3.5, rugMat, 0, 0.005, (CONS + 0.8 - 2.7) / 2, 0, -Math.PI / 
 if (TAIL) plane(2.6, CONS_END - (-L) - 3.4, rugMat, 0, 0.005, (CONS_END - 0.8 + (-L + 2.6)) / 2, 0, -Math.PI / 2);
 plane(W, -CONS, M.ceiling, 0, H, CONS / 2, 0, Math.PI / 2);
 if (TAIL) plane(W, CONS_END + L, M.ceiling, 0, H, (CONS_END - L) / 2, 0, Math.PI / 2);
-plane(L, H, M.plaster, -W / 2, H / 2, zMid, Math.PI / 2);
-plane(L, H, M.plaster, W / 2, H / 2, zMid, -Math.PI / 2);
+const walls = [plane(L, H, M.plaster, -W / 2, H / 2, zMid, Math.PI / 2), plane(L, H, M.plaster, W / 2, H / 2, zMid, -Math.PI / 2)];
+M.ceiling.shadowSide = THREE.DoubleSide;
 
 // Continuous oak bands — the long horizontals that define Prairie interiors.
 for (const s of [-1, 1]) {
@@ -637,18 +638,62 @@ for (const sd of [-1, 1]) {
 }
 planter(0, zB + 0.5, 5.0, 0.85, 0.6, { back: ["bigleaf", "kentia", "bigleaf"], mid: ["snake", "lily", "snake"], front: ["fern", "hosta", "fern"], face: [0, 1], trails: 4 }, 1.05);
 
+const lampGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe7b8).multiplyScalar(1.6), side: THREE.DoubleSide });
 // ---------- Sunlight: follows the real sun over Buffalo, NY ----------
 // The hall runs north (toward the conservatory, -z) with east at +x. Add ?hour=7.5 to the URL to preview another time of day.
 const hourParam = new URLSearchParams(location.search).get("hour");
-// Direct sun is a distant spotlight aimed at the glass-roofed conservatory, so its shadows (pergola, mullions, leaves, statue) stay crisp.
-const sunLight = new THREE.SpotLight(0xfff0d6, 0, 0, 0.3, 0.35, 0);
+// Direct sun: a real directional light along the true sun direction. Its shadow box follows the visitor, and the side walls
+// cast shadows everywhere except through the clerestory openings, so sunlight only enters where the windows are.
+const sunLight = new THREE.DirectionalLight(0xfff0d6, 0);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(2048, 2048);
-sunLight.shadow.bias = -0.0003; sunLight.shadow.normalBias = 0.035; sunLight.shadow.radius = 3;
-sunLight.shadow.camera.near = 12; sunLight.shadow.camera.far = 50;
+sunLight.shadow.bias = -0.0004; sunLight.shadow.normalBias = 0.03;
+Object.assign(sunLight.shadow.camera, { left: -15, right: 15, top: 15, bottom: -15, near: 1, far: 90 });
+sunLight.shadow.camera.updateProjectionMatrix();
 scene.add(sunLight); scene.add(sunLight.target);
+const SUN_K = Q.has("sun") ? parseFloat(Q.get("sun")) : 2.4;
+function followSun() {
+  const z = Math.round((camera.position.z - 5) / 0.5) * 0.5;   // snapped so shadow edges don't crawl as you walk
+  sunLight.target.position.set(0, 1, z); sunLight.target.updateMatrixWorld();
+  sunLight.position.copy(sunLight.target.position).addScaledVector(sunDir, 40);
+}
+// Sunlight colour and strength from the atmosphere: light that crosses more air (low sun) loses more blue.
+// Air mass by Kasten & Young (1989); optical depths are sea-level Rayleigh scattering plus a light aerosol haze.
+function sunThroughAir(altDeg) {
+  if (altDeg <= -1) return { color: new THREE.Color(0xff8a40), power: 0 };
+  const am = 1 / (Math.sin(Math.max(altDeg, 0) * Math.PI / 180) + 0.50572 * Math.pow(Math.max(altDeg, 0) + 6.07995, -1.6364));
+  const tau = [0.044 + 0.09, 0.097 + 0.1, 0.24 + 0.11];   // red, green, blue
+  const t = tau.map((k) => Math.exp(-am * k)), mx = Math.max(...t);
+  return { color: new THREE.Color(t[0] / mx, t[1] / mx, t[2] / mx), power: t[1] / Math.exp(-0.197) };   // 1 = sun overhead
+}
+// Sky colour from the Preetham daylight model (three.js Sky): we render a tiny view of the sky toward each window row
+// and toward the zenith, read the average colour back, and use it to tint each side's daylight.
+const skySky = new Sky(); skySky.scale.setScalar(1000);
+Object.assign(skySky.material.uniforms, {});
+skySky.material.uniforms.turbidity.value = 4; skySky.material.uniforms.rayleigh.value = 1.6;
+skySky.material.uniforms.mieCoefficient.value = 0.005; skySky.material.uniforms.mieDirectionalG.value = 0.8;
+const skyScene = new THREE.Scene(); skyScene.add(skySky);
+const skyCam = new THREE.PerspectiveCamera(80, 1, 1, 2000);
+const skyRT = new THREE.WebGLRenderTarget(8, 8, { type: THREE.FloatType });
+const skyBuf = new Float32Array(8 * 8 * 4);
+function sampleSky(dir) {
+  skyCam.position.set(0, 0, 0); skyCam.up.set(0, dir.y > 0.9 ? 0 : 1, dir.y > 0.9 ? 1 : 0); skyCam.lookAt(dir);
+  const prevTM = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
+  renderer.setRenderTarget(skyRT); renderer.render(skyScene, skyCam); renderer.setRenderTarget(null);
+  renderer.toneMapping = prevTM;
+  renderer.readRenderTargetPixels(skyRT, 0, 0, 8, 8, skyBuf);
+  const c = [0, 0, 0]; for (let i = 0; i < 64; i++) for (let k = 0; k < 3; k++) c[k] += skyBuf[i * 4 + k] / 64;
+  const lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], mx = Math.max(...c, 1e-6);
+  return { color: new THREE.Color(c[0] / mx, c[1] / mx, c[2] / mx), lum };
+}
+let skyRef = 0;   // brightness of a clear midday sky toward the horizon, so other times read as a fraction of it
+function skyAt(sun) {
+  skySky.material.uniforms.sunPosition.value.copy(sun);
+  return { east: sampleSky(new THREE.Vector3(1, 0.35, 0)), west: sampleSky(new THREE.Vector3(-1, 0.35, 0)), up: sampleSky(new THREE.Vector3(0, 1, 0)) };
+}
+{ const s = skyAt(new THREE.Vector3(0, 0.85, 0.5).normalize()); skyRef = (s.east.lum + s.west.lum) / 2 || 1; }
 const sunDir = new THREE.Vector3();
-let sunUp = 0, dayAmt = 0;
+let sunUp = 0, dayAmt = 0, lampsOn = 1;
 
 const skyStops = [[-18, 0x0b1328], [-8, 0x232c4f], [-3, 0x6a5a7a], [0, 0xe5976a], [5, 0xf3c793], [15, 0xeee6d2], [30, 0xe4ecef]];
 function skyColor(altDeg) {
@@ -676,6 +721,11 @@ const patchMat = new THREE.MeshBasicMaterial({ map: (() => { const t = artGlassT
   }),
   color: 0xffe2b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 const beamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+// beams thin out as you walk into them (like real dusty light, which you only see from a distance)
+beamMat.onBeforeCompile = (sh) => {
+  sh.vertexShader = sh.vertexShader.replace("void main() {", "varying float vDepth;\nvoid main() {").replace("#include <project_vertex>", "#include <project_vertex>\nvDepth = -mvPosition.z;");
+  sh.fragmentShader = sh.fragmentShader.replace("void main() {", "varying float vDepth;\nvoid main() {").replace("#include <dithering_fragment>", "#include <dithering_fragment>\ngl_FragColor.rgb *= smoothstep(0.6, 3.5, vDepth);");
+};
 const winY = (RAIL + H) / 2 + 0.02, winW = BAY - 1.3, winH = 0.82;
 const moteMat = new THREE.PointsMaterial({ size: 0.018, color: 0xfff1d0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
 const patches = [];
@@ -744,7 +794,7 @@ for (const [x, z] of [[-2.6, zA - 1.4], [1.4, zA - 2.2], [-0.6, zC + 0.4], [2.7,
   sh.userData.top = new THREE.Vector3(x, H + 0.5, z); scene.add(sh); shafts.push(sh);
 }
 
-const WL_SKY = 2.2, WL_SUN = 3.5;
+const WL_SKY = 1.4, WL_SUN = 0.5;   // the sun itself now comes in as real light; WL_SUN is just its glow off the glass
 const glassDay = new THREE.Color(0xf6e6c2), glassNight = new THREE.Color(0x2c2d3c);
 function applySun() {
   const date = buffaloDate(hourParam == null ? null : parseFloat(hourParam));
@@ -754,18 +804,22 @@ function applySun() {
   dayAmt = smooth(-8, 10, altDeg);                     // overall daylight, including twilight
   sunUp = smooth(0, 6, altDeg);                        // direct sun
   const sky = skyColor(altDeg);
-  const sunColor = new THREE.Color(0xffa25a).lerp(new THREE.Color(0xfff1da), smooth(2, 25, altDeg));
+  const air = sunThroughAir(altDeg), sunColor = air.color;
+  // picture lamps: on from 30 minutes after sunset until 30 minutes before sunrise (10-minute fade either side)
+  const { sunrise, sunset } = sunTimes(date), now = date.valueOf(), min = 60000;
+  lampsOn = sunrise == null || sunset == null ? (altDeg < -4 ? 1 : 0)
+    : Math.max(smooth(sunset + 25 * min, sunset + 35 * min, now), 1 - smooth(sunrise - 35 * min, sunrise - 25 * min, now));
+  const ps = skyAt(sunDir);   // Preetham sky toward each side and overhead
+  const skyLevel = (s) => THREE.MathUtils.clamp(s.lum / skyRef, 0, 1.6);
 
   roofMat.color.copy(sky);
   starMat.opacity = 1 - smooth(-14, -4, altDeg);
   hemi.intensity = 0.8 + 0.6 * dayAmt;
-  hemi.color.set(0xfff0d2).lerp(sky, 0.25 * dayAmt);
+  hemi.color.set(0xfff0d2).lerp(ps.up.color, 0.3 * dayAmt);
   daylight.color.copy(sky).lerp(sunColor, sunUp); daylight.intensity = 2.5 + 13.5 * dayAmt;
   skyFill.intensity = 1 + 4 * dayAmt;
-  sunLight.color.copy(sunColor); sunLight.intensity = 3.4 * sunUp;
-  sunLight.target.position.set(0, 0.5, zC); sunLight.target.updateMatrixWorld();
-  sunLight.position.copy(sunLight.target.position).addScaledVector(sunDir, 30);
-  sunLight.visible = sunUp > 0;
+  sunLight.color.copy(sunColor); sunLight.intensity = SUN_K * air.power * sunUp;
+  sunLight.visible = sunUp > 0; followSun();
   scene.background.copy(sky).multiplyScalar(0.25);
 
   // windows: the sunny side's art glass glows; each window throws a patch and a beam
@@ -775,11 +829,11 @@ function applySun() {
   glassEast.color.copy(baseGlass).multiplyScalar(skyGlow + 2.2 * Math.max(0, east));   // backlit by the sun, bright enough to bloom
   glassWest.color.copy(baseGlass).multiplyScalar(skyGlow + 2.2 * Math.max(0, -east));
   for (const sd of [-1, 1]) {
-    const sunny = Math.max(0, sd * east), wl = windowLights[sd];
-    wl.color.copy(new THREE.Color(0xfff4e4).lerp(sky, 0.3)).lerp(sunColor, sunny);
-    wl.intensity = (WL_SKY * dayAmt + WL_SUN * sunny) * (Q.has("wl") ? parseFloat(Q.get("wl")) : 1);
+    const s = sd > 0 ? ps.east : ps.west, sunny = Math.max(0, sd * east), wl = windowLights[sd];
+    wl.color.copy(s.color).lerp(new THREE.Color(0xffffff), 0.35);   // skylight seen through that row of windows
+    wl.intensity = (WL_SKY * Math.max(skyLevel(s), 0.15 * dayAmt) + WL_SUN * sunny) * (Q.has("wl") ? parseFloat(Q.get("wl")) : 1);
   }
-  patchMat.color.copy(sunColor); patchMat.opacity = 0.75 * sunUp;
+  patchMat.color.copy(sunColor); patchMat.opacity = 0.32 * sunUp;   // a coloured art-glass tint on top of the real sunlight
   beamMat.color.copy(sunColor); beamMat.opacity = 0.16 * sunUp;
   moteMat.opacity = 0.8 * sunUp;
   for (const p of patches) {
@@ -795,6 +849,7 @@ function applySun() {
     sh.rotateX(Math.PI / 2);                           // turn the planes' height axis onto the beam
     sh.scale.set(1, Math.min(len, 9), 1);
   }
+  lampGlowMat.color.set(0x8a7a5e).lerp(new THREE.Color(0xffe7b8).multiplyScalar(1.6), lampsOn);   // unlit bulb by day
   if (Q.has("debugsun")) document.body.dataset.sun = JSON.stringify({ sunDir: sunDir.toArray().map((v) => +v.toFixed(2)), sunUp, lit: patches.filter((p) => p.patch.visible).length,
     first: patches.find((p) => p.patch.visible)?.patch.geometry.attributes.position.array.slice(0, 6) });
   const intro = document.getElementById("buffaloTime");
@@ -844,7 +899,6 @@ const vinylTex = canvasTex(512, 512, (g, w) => {
 const labelGeo = new THREE.CircleGeometry(0.15, 48);
 const discGeo = new THREE.CircleGeometry(0.6, 64);
 const discMat = new THREE.MeshPhysicalMaterial({ map: vinylTex, roughness: 0.4, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.12, envMap: scene.environment, envMapIntensity: 1.2, transparent: true, alphaTest: 0.5 });   // glossy black vinyl that catches the lamp
-const lampGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe7b8).multiplyScalar(1.6), side: THREE.DoubleSide });
 const frameGeo = new THREE.BoxGeometry(1.36, 1.36, 0.07);
 const coverGeo = new THREE.PlaneGeometry(1.08, 1.08);
 const paintings = [];
@@ -1069,7 +1123,7 @@ animators.push(() => {
     const i = lightOwner[k], p = paintings[i];
     l.position.copy(lampPos[i].pos); l.target.position.copy(lampPos[i].target); l.target.updateMatrixWorld();
     const d = Math.sqrt(p.center.distanceToSquared(camera.position));
-    l.intensity = 3.4 * p.pool.intensity * (1 - THREE.MathUtils.smoothstep(d, 4.5, 8));
+    l.intensity = 3.4 * lampsOn * p.pool.intensity * (1 - THREE.MathUtils.smoothstep(d, 4.5, 8));
   });
 });
 // Room shell: floor, side walls, end walls and ceiling as colliders
@@ -1082,10 +1136,31 @@ const player = makePlayer(0, -2.6, EYE);
 const placePlayer = () => player.teleport(camera.position.x, camera.position.z, 0);
 
 // ?fps=1 shows a frame counter (handy when tuning the lighting)
+// Shadow shell for the side walls: solid except for real openings at each clerestory window, so the sun only gets in there.
+{
+  const casterMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
+  for (const sd of [-1, 1]) {
+    const s = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(L, 0), new THREE.Vector2(L, H + 0.3), new THREE.Vector2(0, H + 0.3)]);
+    for (let i = 0; i < PER_SIDE; i++) {
+      const c = -bayZ(i), y0 = winY - winH / 2, y1 = winY + winH / 2;
+      s.holes.push(new THREE.Path([new THREE.Vector2(c - winW / 2, y0), new THREE.Vector2(c + winW / 2, y0), new THREE.Vector2(c + winW / 2, y1), new THREE.Vector2(c - winW / 2, y1)]));
+    }
+    const caster = new THREE.Mesh(new THREE.ShapeGeometry(s), casterMat);
+    caster.position.set(sd * (W / 2 + 0.03), 0, 0); caster.rotation.y = Math.PI / 2;   // shape x runs down the hall (-z)
+    caster.castShadow = true; caster.renderOrder = -1; scene.add(caster);
+  }
+}
+// Everything solid catches the sun and casts shadows
+scene.traverse((o) => {
+  if (!o.isMesh || !o.material?.isMeshStandardMaterial || o.material.transparent) return;
+  o.receiveShadow = true;
+  if (!walls.includes(o) && o.material !== M.floor && o.material !== rugMat) o.castShadow = true;
+});
 const fpsEl = new URLSearchParams(location.search).has("fps") ? Object.assign(document.body.appendChild(document.createElement("div")), { id: "fps", style: "position:fixed;left:8px;top:8px;z-index:20;font:12px monospace;color:#fff;background:#0008;padding:2px 6px" }) : null;
 let fpsN = 0, fpsT = 0;
 function tick() {
-  if (document.hidden) { clock.getDelta(); requestAnimationFrame(tick); return; }   // don't burn the GPU in a background tab
+  if (document.hidden) { clock.getDelta(); requestAnimationFrame(tick); return; }
+  followSun();   // don't burn the GPU in a background tab
   if (fpsEl) { fpsN++; const now = performance.now(); if (now - fpsT > 1000) { fpsEl.textContent = `${Math.round(fpsN * 1000 / (now - fpsT))} fps`; fpsN = 0; fpsT = now; } }
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
