@@ -11,6 +11,7 @@ const PER_SIDE = albums.length / 2;
 const ENTRY = 6;        // open space by the fireplace
 const L = ENTRY + PER_SIDE * BAY + 7; // total hall length
 const EYE = 1.65;
+const CONS = -ENTRY - PER_SIDE * BAY; // where the hall opens into the conservatory
 
 // ---------- Renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -175,34 +176,30 @@ function rugTex() {
 
 function glowTex() {
   return canvasTex(256, 256, (g, w, h) => {
-    const r = g.createRadialGradient(w / 2, h * 0.28, 10, w / 2, h * 0.45, w * 0.55);
-    r.addColorStop(0, "rgba(255,220,160,0.95)");
-    r.addColorStop(0.5, "rgba(255,200,130,0.35)");
+    const r = g.createRadialGradient(w / 2, h * 0.36, 4, w / 2, h * 0.5, w * 0.48);
+    r.addColorStop(0, "rgba(255,222,165,0.9)");
+    r.addColorStop(0.35, "rgba(255,205,140,0.45)");
+    r.addColorStop(0.7, "rgba(255,195,125,0.12)");
     r.addColorStop(1, "rgba(255,190,120,0)");
     g.fillStyle = r; g.fillRect(0, 0, w, h);
   });
 }
 
 function plaqueTex(a, n) {
-  return canvasTex(768, 400, (g, w, h) => {
+  return canvasTex(768, 330, (g, w, h) => {
     g.fillStyle = "#f4ecd9"; g.fillRect(0, 0, w, h);
-    g.strokeStyle = "#7a5a34"; g.lineWidth = 6; g.strokeRect(14, 14, w - 28, h - 28);
-    g.fillStyle = "#9a7a48"; g.font = "600 22px 'Avenir Next', Avenir, Futura, sans-serif";
-    g.fillText(`NO. ${String(n).padStart(2, "0")}`, 44, 64);
-    g.fillStyle = "#2b2114";
-    const fit = (text, font, max, y) => {
-      let size = font.size; g.font = `${font.weight} ${size}px ${font.family}`;
-      while (g.measureText(text).width > max && size > 18) { size -= 2; g.font = `${font.weight} ${size}px ${font.family}`; }
-      g.fillText(text, 44, y);
+    g.strokeStyle = "#7a5a34"; g.lineWidth = 5; g.strokeRect(12, 12, w - 24, h - 24);
+    const fit = (text, font, y, color) => {
+      let size = font.size; g.fillStyle = color;
+      const set = () => (g.font = `${font.style || ""} ${font.weight} ${size}px ${font.family}`);
+      set();
+      while (g.measureText(text).width > w - 96 && size > 18) { size -= 2; set(); }
+      g.fillText(text, 48, y);
     };
-    fit(a.song, { weight: 600, size: 50, family: "Georgia, serif" }, w - 88, 138);
-    g.fillStyle = "#4a3a24";
-    fit(a.artist, { weight: 500, size: 40, family: "'Avenir Next', Avenir, sans-serif" }, w - 88, 200);
-    g.fillStyle = "#6b5639";
-    fit(`from the album ${a.album}`, { weight: "italic 400", size: 34, family: "Georgia, serif" }, w - 88, 252);
-    g.fillStyle = "#9a7a48"; g.fillRect(44, 300, 70, 3);
-    g.font = "500 21px 'Avenir Next', Avenir, sans-serif";
-    g.fillText("Look at the record to listen", 44, 340);
+    fit(String(n).padStart(2, "0"), { weight: 600, size: 22, family: "'Avenir Next', Avenir, sans-serif" }, 66, "#9a7a48");
+    fit(a.artist, { weight: 700, size: 46, family: "'Avenir Next', Avenir, sans-serif" }, 136, "#2b2114");
+    fit(a.song, { style: "italic", weight: 400, size: 44, family: "Georgia, serif" }, 202, "#2b2114");
+    fit(a.album, { weight: 400, size: 32, family: "Georgia, serif" }, 262, "#6b5639");
   });
 }
 
@@ -234,7 +231,7 @@ const plane = (w, h, mat, x, y, z, ry = 0, rx = 0) => {
 const zMid = -L / 2;
 plane(W, L, M.floor, 0, 0, zMid, 0, -Math.PI / 2);
 const rug = plane(2.6, L - 14, new THREE.MeshStandardMaterial({ map: rugTex(), roughness: 1 }), 0, 0.005, zMid - 1, 0, -Math.PI / 2);
-plane(W, L, M.ceiling, 0, H, zMid, 0, Math.PI / 2);
+plane(W, -CONS, M.ceiling, 0, H, CONS / 2, 0, Math.PI / 2);
 plane(L, H, M.plaster, -W / 2, H / 2, zMid, Math.PI / 2);
 plane(L, H, M.plaster, W / 2, H / 2, zMid, -Math.PI / 2);
 
@@ -248,9 +245,10 @@ for (const s of [-1, 1]) {
 }
 
 // Ceiling beams and recessed art glass lights
-for (let z = -1.2; z > -L; z -= 2.4) box(W, 0.12, 0.16, M.oak, 0, H - 0.06, z);
-for (const s of [-1, 1]) box(0.14, 0.1, L, M.oak, s * (W / 2 - 0.9), H - 0.05, zMid);
-for (let z = -2.4; z > -L + 1; z -= 4.8) {
+for (let z = -1.2; z > CONS; z -= 2.4) box(W, 0.12, 0.16, M.oak, 0, H - 0.06, z);
+box(W, 0.2, 0.22, M.oak, 0, H - 0.1, CONS);
+for (const s of [-1, 1]) box(0.14, 0.1, -CONS, M.oak, s * (W / 2 - 0.9), H - 0.05, CONS / 2);
+for (let z = -2.4; z > CONS; z -= 4.8) {
   plane(0.9, 0.9, M.ceilGlass, 0, H - 0.005, z, 0, Math.PI / 2);
   box(1.0, 0.04, 0.06, M.oak, 0, H - 0.02, z - 0.48); box(1.0, 0.04, 0.06, M.oak, 0, H - 0.02, z + 0.48);
 }
@@ -301,22 +299,6 @@ plane(1.2, 0.62, new THREE.MeshBasicMaterial({ map: canvasTex(768, 400, (g, w, h
   g.font = "italic 24px Georgia, serif"; g.fillText("Look at a record to hear it.", 52, 344);
 }), color: 0xf0e4c8 }), -3.3, 1.55, -0.02, Math.PI);
 
-// Conservatory end: a great art glass window and two planters
-plane(W, H, M.plaster, 0, H / 2, -L, 0);
-plane(6.4, 2.6, M.glassWide, 0, 1.75, -L + 0.02, 0);
-box(6.7, 0.14, 0.12, M.oak, 0, 3.1, -L + 0.06); box(6.7, 0.14, 0.12, M.oak, 0, 0.4, -L + 0.06);
-for (const x of [-3.28, -1.07, 1.07, 3.28]) box(0.12, 2.7, 0.12, M.oak, x, 1.75, -L + 0.06);
-const daylight = new THREE.PointLight(0xfff4dc, 14, 18, 1.4); daylight.position.set(0, 2.2, -L + 2); scene.add(daylight);
-for (const x of [-3.4, 3.4]) {
-  box(0.9, 0.7, 0.9, M.brick(0.5, 0.6), x, 0.35, -L + 1.4);
-  box(1.0, 0.08, 1.0, M.oak, x, 0.74, -L + 1.4);
-  const leaf = new THREE.MeshStandardMaterial({ color: 0x4f6b2a, roughness: 0.9 });
-  for (let k = 0; k < 7; k++) {
-    const s = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28 + rand() * 0.18, 0), leaf);
-    s.position.set(x + (rand() - .5) * 0.6, 1.0 + rand() * 0.6, -L + 1.4 + (rand() - .5) * 0.6); scene.add(s);
-  }
-}
-
 // Low Prairie benches down the middle (also used for collision)
 const obstacles = [];
 for (let i = 1; i < PER_SIDE; i += 4) {
@@ -327,8 +309,253 @@ for (let i = 1; i < PER_SIDE; i += 4) {
   obstacles.push({ minX: -0.55, maxX: 0.55, minZ: z - 1.25, maxZ: z + 1.25 });
 }
 
+// ---------- Plants ----------
+function frondTex() {
+  return canvasTex(128, 512, (g, w, h) => {
+    g.lineCap = "round";
+    for (let y = h - 14; y > 16; y -= 8) {
+      const t = 1 - y / h, len = 58 * Math.sin(Math.PI * Math.min(1, t * 1.15)) + 6;
+      for (const s of [-1, 1]) {
+        const v = rand();
+        g.strokeStyle = `rgb(${50 + v * 30},${96 + v * 40},${38 + v * 20})`; g.lineWidth = 5;
+        g.beginPath(); g.moveTo(w / 2, y); g.quadraticCurveTo(w / 2 + s * len * 0.6, y - len * 0.2, w / 2 + s * len, y - len * 0.55); g.stroke();
+      }
+    }
+    g.strokeStyle = "#6b7a3a"; g.lineWidth = 5; g.beginPath(); g.moveTo(w / 2, h); g.lineTo(w / 2, 6); g.stroke();
+  });
+}
+function broadTex(spotted = false) {
+  return canvasTex(128, 256, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, w, 0);
+    gr.addColorStop(0, "#2f5a23"); gr.addColorStop(0.5, "#4f8a35"); gr.addColorStop(1, "#2f5a23");
+    g.fillStyle = gr;
+    g.beginPath(); g.moveTo(w / 2, h - 2);
+    g.bezierCurveTo(-w * 0.15, h * 0.6, w * 0.2, h * 0.08, w / 2, 2);
+    g.bezierCurveTo(w * 0.8, h * 0.08, w * 1.15, h * 0.6, w / 2, h - 2); g.fill();
+    g.strokeStyle = "rgba(200,220,150,.6)"; g.lineWidth = 3; g.beginPath(); g.moveTo(w / 2, h); g.lineTo(w / 2, 10); g.stroke();
+    if (spotted) { g.strokeStyle = "rgba(210,200,90,.9)"; g.lineWidth = 6; g.stroke(); }
+  });
+}
+function snakeTex() {
+  return canvasTex(64, 512, (g, w, h) => {
+    g.beginPath(); g.moveTo(4, h); g.lineTo(w / 2, 0); g.lineTo(w - 4, h); g.closePath(); g.clip();
+    g.fillStyle = "#c9b24a"; g.fillRect(0, 0, w, h);
+    g.fillStyle = "#24461f"; g.fillRect(8, 0, w - 16, h);
+    for (let y = 0; y < h; y += 14) { g.fillStyle = `rgba(120,160,90,${0.25 + rand() * 0.3})`; g.fillRect(8, y, w - 16, 5); }
+  });
+}
+const leafMat = (map) => new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 });
+const PM = {
+  frond: leafMat(frondTex()), broad: leafMat(broadTex()), hosta: leafMat(broadTex(true)), snake: leafMat(snakeTex()),
+  trunk: new THREE.MeshStandardMaterial({ color: 0x6b5434, roughness: 1 }),
+  flower: new THREE.MeshStandardMaterial({ color: 0xf6f4ea, side: THREE.DoubleSide, roughness: 0.6 }),
+  concrete: new THREE.MeshStandardMaterial({ map: plasterTex("#9b978d"), roughness: 1 }),
+  soil: new THREE.MeshStandardMaterial({ color: 0x2b1f14, roughness: 1 }),
+};
+const leafGeos = new Map();
+function leafGeo(len, wid, droop) {
+  const key = `${len.toFixed(2)}|${wid.toFixed(2)}|${droop}`;
+  if (leafGeos.has(key)) return leafGeos.get(key);
+  const geo = new THREE.PlaneGeometry(wid, len, 1, 10); geo.translate(0, len / 2, 0);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const t = pos.getY(i) / len;
+    pos.setZ(i, droop * len * t * t); pos.setY(i, pos.getY(i) * (1 - 0.35 * droop * t * t));
+  }
+  geo.computeVertexNormals(); leafGeos.set(key, geo); return geo;
+}
+function addLeaves(g, n, mat, { len, wid, droop, tilt: [t0, t1], y = 0, jitter = 0.25 }) {
+  for (let k = 0; k < n; k++) {
+    const l = len * (0.75 + rand() * 0.5);
+    const m = new THREE.Mesh(leafGeo(l, wid, droop), mat);
+    m.position.y = y;
+    m.rotation.set(t0 + rand() * (t1 - t0), (k / n) * Math.PI * 2 + (rand() - 0.5) * jitter * 2, (rand() - 0.5) * 0.3, "YXZ");
+    g.add(m);
+  }
+}
+function plant(kind, x, y, z, s = 1) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rand() * Math.PI * 2; scene.add(g);
+  if (kind === "palm") {
+    const h = 1.6 * s;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.04 * s, 0.07 * s, h, 8), PM.trunk); trunk.position.y = h / 2; g.add(trunk);
+    addLeaves(g, 12, PM.frond, { len: 1.25 * s, wid: 0.6 * s, droop: 0.6, tilt: [0.45, 1.25], y: h });
+    addLeaves(g, 5, PM.frond, { len: 0.9 * s, wid: 0.45 * s, droop: 0.3, tilt: [0.05, 0.35], y: h });
+  } else if (kind === "fern") {
+    addLeaves(g, 18, PM.frond, { len: 0.65 * s, wid: 0.32 * s, droop: 0.9, tilt: [0.4, 1.25] });
+  } else if (kind === "lily") {
+    addLeaves(g, 14, PM.broad, { len: 0.5 * s, wid: 0.2 * s, droop: 0.4, tilt: [0.15, 0.9] });
+    for (let k = 0; k < 4; k++) {
+      const a = rand() * Math.PI * 2, r = 0.08 * s;
+      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.55 * s, 4), PM.trunk);
+      stalk.position.set(Math.cos(a) * r, 0.275 * s, Math.sin(a) * r); g.add(stalk);
+      const spathe = new THREE.Mesh(leafGeo(0.12 * s, 0.07 * s, 0.4), PM.flower);
+      spathe.position.set(Math.cos(a) * r, 0.5 * s, Math.sin(a) * r); spathe.rotation.set(0.2, a, 0, "YXZ"); g.add(spathe);
+    }
+  } else if (kind === "hosta") {
+    addLeaves(g, 12, PM.hosta, { len: 0.38 * s, wid: 0.28 * s, droop: 0.35, tilt: [0.8, 1.3] });
+  } else if (kind === "snake") {
+    addLeaves(g, 10, PM.snake, { len: 0.85 * s, wid: 0.09 * s, droop: 0.04, tilt: [0.02, 0.28], jitter: 0.6 });
+  }
+  return g;
+}
+function planter(x, z, w, d, h, kinds, s = 1) {
+  box(w, h, d, PM.concrete, x, h / 2, z);
+  const soil = box(w - 0.1, 0.02, d - 0.1, PM.soil, x, h - 0.02, z);
+  const n = Math.max(1, Math.round((w * d) / 0.35));
+  for (let k = 0; k < n; k++) {
+    const kind = kinds[k % kinds.length];
+    plant(kind, x + (rand() - 0.5) * (w - 0.3), h - 0.02, z + (rand() - 0.5) * (d - 0.3), s * (0.8 + rand() * 0.4));
+  }
+  obstacles.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+  return soil;
+}
+
+// Palms in brick urns down the middle of the hall, between the benches
+for (let i = 3; i < PER_SIDE; i += 4) {
+  const z = bayZ(i);
+  box(0.75, 0.55, 0.75, M.brick(0.4, 0.4), 0, 0.275, z);
+  box(0.85, 0.07, 0.85, M.oak, 0, 0.58, z);
+  plant("palm", 0, 0.6, z, 0.95);
+  for (let k = 0; k < 3; k++) plant("fern", (rand() - 0.5) * 0.3, 0.6, z + (rand() - 0.5) * 0.3, 0.7);
+  obstacles.push({ minX: -0.45, maxX: 0.45, minZ: z - 0.45, maxZ: z + 0.45 });
+}
+for (const s of [-1, 1]) { box(0.55, 0.5, 0.55, M.brick(0.3, 0.3), s * 3.75, 0.25, -4.9); plant("snake", s * 3.75, 0.5, -4.9, 1.1); plant("fern", s * 3.75, 0.5, -4.9, 0.6); }
+
+// ---------- Conservatory: glass roof, pergola, fountain and the headless Winged Victory ----------
+const zA = CONS, zB = -L, zC = (zA + zB) / 2;
+// End wall in Roman brick with grey concrete piers
+{ const m = M.brick(3.2, 4.4); m.color = new THREE.Color(0xa87a58); plane(W, H, m, 0, H / 2, zB, 0); }
+for (const x of [-2.9, 2.9]) box(0.55, H, 0.45, PM.concrete, x, H / 2, zB + 0.22);
+
+// Glass hip roof with wooden mullions
+const roofTex = canvasTex(256, 256, (g, w, h) => {
+  const sky = g.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, "#f4f1e4"); sky.addColorStop(1, "#dfe7e4");
+  g.fillStyle = sky; g.fillRect(0, 0, w, h);
+  g.strokeStyle = "#5a3a22"; g.lineWidth = 10; g.strokeRect(0, 0, w, h);
+}, [9, 7]);
+{
+  const apex = [0, H + 1.9, zC];
+  const c = [[-W / 2, H, zA], [W / 2, H, zA], [W / 2, H, zB], [-W / 2, H, zB]];
+  const pos = [], uv = [];
+  for (let k = 0; k < 4; k++) {
+    for (const v of [c[k], c[(k + 1) % 4], apex]) { pos.push(...v); uv.push((v[0] + W / 2) / W, (v[2] - zB) / (zA - zB)); }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  scene.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: roofTex, side: THREE.DoubleSide })));
+  // hip rafters
+  for (const v of c) {
+    const a = new THREE.Vector3(...v), b = new THREE.Vector3(...apex);
+    const r = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, a.distanceTo(b)), M.oak);
+    r.position.copy(a).add(b).multiplyScalar(0.5); r.lookAt(b); scene.add(r);
+  }
+  for (const s of [-1, 1]) box(0.16, 0.18, zA - zB, M.oak, s * (W / 2 - 0.08), H - 0.05, zC);
+  box(W, 0.18, 0.16, M.oak, 0, H - 0.05, zB + 0.08);
+}
+const daylight = new THREE.PointLight(0xfff4dc, 16, 16, 1.3); daylight.position.set(0, H + 0.6, zC); scene.add(daylight);
+const skyFill = new THREE.PointLight(0xe8f0ff, 5, 10, 1.5); skyFill.position.set(0, 2.2, zB + 1.5); scene.add(skyFill);
+
+// Pergola: reddish posts and beams with clusters of hanging bulbs
+const pergolaWood = new THREE.MeshStandardMaterial({ map: oakTex(1, 2), color: 0xc2725a, roughness: 0.7 });
+const postZ = []; for (let z = zA - 0.4; z > zB + 0.8; z -= 1.55) postZ.push(z);
+const beamY = 3.25;
+for (const x of [-2.25, 2.25]) {
+  for (const z of postZ) box(0.2, beamY, 0.2, pergolaWood, x, beamY / 2, z);
+  box(0.16, 0.26, zA - zB, pergolaWood, x, beamY + 0.13, zC);
+}
+const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe2a6 });
+const bulbGlow = new THREE.SpriteMaterial({ map: glowTex(), color: 0xffd08a, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.7 });
+const wireMat = new THREE.MeshBasicMaterial({ color: 0x1d1610 });
+postZ.forEach((z, k) => {
+  box(5.0, 0.14, 0.12, pergolaWood, 0, beamY + 0.33, z);
+  if (k % 2) return;
+  for (const cx of [-1.2, 1.2]) {
+    for (let b = 0; b < 4; b++) {
+      const x = cx + (rand() - 0.5) * 0.35, zz = z + (rand() - 0.5) * 0.3, drop = 0.45 + rand() * 0.55;
+      box(0.006, drop, 0.006, wireMat, x, beamY + 0.33 - drop / 2, zz);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), bulbMat); bulb.position.set(x, beamY + 0.31 - drop, zz); scene.add(bulb);
+      const sp = new THREE.Sprite(bulbGlow); sp.scale.set(0.35, 0.35, 1); sp.position.copy(bulb.position); scene.add(sp);
+    }
+  }
+});
+for (const z of [zA - 1.2, zB + 2.4]) { const p = new THREE.PointLight(0xffcf8f, 3.5, 7, 1.8); p.position.set(0, 2.6, z); scene.add(p); }
+
+// Fountain niche, plinth and statue
+const zS = zB + 1.25;
+const stone = new THREE.MeshStandardMaterial({ map: plasterTex("#e9e3d6"), roughness: 0.9 });
+const water = new THREE.MeshStandardMaterial({ color: 0x3f6670, roughness: 0.08, metalness: 0.5, transparent: true, opacity: 0.85 });
+box(1.15, 1.3, 0.9, stone, 0, 0.65, zS);
+box(1.3, 0.1, 1.05, stone, 0, 1.33, zS);
+plane(0.42, 0.55, new THREE.MeshStandardMaterial({ color: 0x3a3127, roughness: 1 }), 0, 0.55, zS + 0.452);
+plane(0.05, 0.36, new THREE.MeshBasicMaterial({ color: 0xcfe6ea, transparent: true, opacity: 0.55 }), 0, 0.42, zS + 0.47);
+box(2.3, 0.4, 0.12, stone, 0, 0.2, zS + 1.3);
+for (const s of [-1, 1]) box(0.12, 0.4, 0.95, stone, s * 1.09, 0.2, zS + 0.88);
+plane(2.06, 0.86, water, 0, 0.33, zS + 0.86, 0, -Math.PI / 2);
+obstacles.push({ minX: -1.25, maxX: 1.25, minZ: zS - 0.6, maxZ: zS + 1.45 });
+
+const marble = new THREE.MeshStandardMaterial({ color: 0xf3efe6, roughness: 0.82 });
+const nike = new THREE.Group(); nike.position.set(0, 1.38, zS); nike.scale.setScalar(1.12); scene.add(nike);
+{
+  // Torso and drapery as one turned form, with folds pushed into the surface
+  const prof = [[0, 0], [0.36, 0], [0.38, 0.08], [0.35, 0.3], [0.29, 0.56], [0.24, 0.8], [0.2, 0.98], [0.22, 1.1], [0.26, 1.24], [0.27, 1.34], [0.22, 1.44], [0.11, 1.5], [0.07, 1.53], [0, 1.54]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  const body = new THREE.LatheGeometry(prof, 64);
+  const p = body.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x);
+    const folds = 1 + (0.07 * Math.max(0, 1.1 - y)) * Math.sin(a * 13 + y * 5) + 0.03 * Math.sin(a * 29 + y * 9);
+    const lean = y * 0.12;                       // she leans into the wind
+    p.setXYZ(i, x * folds, y, z * folds * 0.78 + lean);
+  }
+  body.computeVertexNormals();
+  nike.add(new THREE.Mesh(body, marble));
+  // striding left leg pressing through the cloth
+  const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.62, 6, 16), marble);
+  leg.position.set(-0.11, 0.42, 0.17); leg.rotation.x = -0.32; nike.add(leg);
+  // drapery streaming back between the legs
+  const train = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.95, 32, 1, true), marble);
+  train.position.set(0.05, 0.38, -0.2); train.rotation.x = 0.55; train.scale.set(1, 1, 0.6); nike.add(train);
+  // shoulder stumps (no arms) and neck (no head)
+  for (const s of [-1, 1]) {
+    const st = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), marble); st.position.set(s * 0.25, 1.4, 0.16); st.scale.set(1, 0.8, 1); nike.add(st);
+  }
+  // Wings: feathered silhouettes swept up and back from the shoulder blades
+  const wing = new THREE.Shape();
+  wing.moveTo(0, 0);
+  wing.bezierCurveTo(0.15, 0.45, 0.45, 0.95, 1.0, 1.18);
+  wing.lineTo(1.12, 1.02);
+  const tips = [[1.08, 0.84], [1.02, 0.64], [0.94, 0.45], [0.82, 0.27], [0.66, 0.12], [0.48, 0.0], [0.28, -0.08], [0.1, -0.1]];
+  let prev = [1.12, 1.02];
+  for (const t of tips) { wing.quadraticCurveTo((prev[0] + t[0]) / 2 + 0.07, (prev[1] + t[1]) / 2 - 0.05, t[0], t[1]); prev = t; }
+  wing.lineTo(0, 0);
+  const wingGeo = new THREE.ExtrudeGeometry(wing, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.02, bevelSegments: 2, curveSegments: 8 });
+  for (const s of [-1, 1]) {
+    const w = new THREE.Mesh(wingGeo, marble);
+    w.position.set(s * 0.12, 1.22, -0.1);
+    w.rotation.set(0, s > 0 ? 0.62 : Math.PI - 0.62, 0);
+    w.rotateZ(-0.2);
+    w.scale.setScalar(1.15);
+    nike.add(w);
+    // a second layer of shorter feathers
+    const cov = new THREE.Mesh(wingGeo, marble);
+    cov.position.copy(w.position).add(new THREE.Vector3(s * 0.03, 0.05, 0.02));
+    cov.rotation.copy(w.rotation); cov.scale.set(0.7, 0.75, 1.4); nike.add(cov);
+  }
+}
+const statueLight = new THREE.SpotLight(0xfff1d8, 14, 8, 0.5, 0.6, 1.2);
+statueLight.position.set(0, 3.3, zS + 3); statueLight.target = nike; scene.add(statueLight);
+
+// Raised concrete planters packed with tropical plants
+for (const s of [-1, 1]) {
+  planter(s * (W / 2 - 0.65), zC + 0.2, 1.1, 5.4, 0.6, ["palm", "snake", "lily", "fern", "hosta", "fern"], 1);
+  planter(s * 1.85, zS + 0.75, 0.9, 1.1, 0.45, ["lily", "fern", "hosta"], 0.9);
+}
+for (const s of [-1, 1]) for (const z of [zA - 0.3, zA - 1.6]) plant("fern", s * 3.9, 0, z, 0.8);
+
 // ---------- Records on the wall ----------
 const glow = glowTex();
+const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffe7b8, side: THREE.DoubleSide });
 const frameGeo = new THREE.BoxGeometry(1.36, 1.36, 0.07);
 const coverGeo = new THREE.PlaneGeometry(1.08, 1.08);
 const paintings = [];
@@ -358,30 +585,30 @@ albums.forEach((a, idx) => {
   // brass picture light
   const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.7, 12), M.brass);
   lamp.rotation.z = Math.PI / 2; lamp.position.set(0, 0.86, 0.22); g.add(lamp);
-  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.26, 8), M.brass);
-  arm.rotation.x = Math.PI / 2.6; arm.position.set(0, 0.8, 0.11); g.add(arm);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.2, 8), M.brass);
+  arm.rotation.x = Math.PI / 2; arm.position.set(0, 0.86, 0.11); g.add(arm);
+  const mount = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.02), M.brass); mount.position.set(0, 0.86, 0.01); g.add(mount);
+  const bulb = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.03), lampGlowMat);
+  bulb.rotation.x = Math.PI / 2; bulb.position.set(0, 0.823, 0.22); g.add(bulb);
 
   // plaque
-  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.333), new THREE.MeshBasicMaterial({ map: plaqueTex(a, idx + 1), color: 0xf2eadb }));
+  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.275), new THREE.MeshBasicMaterial({ map: plaqueTex(a, idx + 1), color: 0xf2eadb }));
   plaque.position.set(1.22, -0.36, 0.026); g.add(plaque);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(0.69, 0.38, 0.03), M.oak); back.position.set(1.22, -0.36, 0.008); g.add(back);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.69, 0.32, 0.03), M.oak); back.position.set(1.22, -0.36, 0.008); g.add(back);
 
   const center = new THREE.Vector3(); cover.getWorldPosition(center);
   const normal = new THREE.Vector3(-side, 0, 0);
   paintings.push({ a, idx, center, normal, coverMat, pool });
 });
 
-// Album art comes from Spotify's public oEmbed endpoint (CORS-enabled); upgrade the 300px thumb to 640px.
+// Album art: 640px covers listed in albums.js.
 const loader = new THREE.TextureLoader();
 loader.setCrossOrigin("anonymous");
 let loaded = 0;
 const loadingEl = document.getElementById("loading");
 await Promise.all(paintings.map(async (p) => {
   try {
-    const r = await fetch(`https://open.spotify.com/oembed?url=https://open.spotify.com/track/${p.a.track}`);
-    const j = await r.json();
-    const url = (j.thumbnail_url || "").replace("ab67616d00001e02", "ab67616d0000b273");
-    const tex = await loader.loadAsync(url);
+    const tex = await loader.loadAsync(p.a.cover);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
     p.coverMat.map = tex; p.coverMat.color.set(0xf2f2f2); p.coverMat.needsUpdate = true;
@@ -391,37 +618,47 @@ await Promise.all(paintings.map(async (p) => {
 loadingEl.textContent = "";
 document.getElementById("enter").disabled = false;
 
-// ---------- Spotify player ----------
+// ---------- Preview player: Spotify's public 30-second clips in a plain <audio> element ----------
 const nowEl = document.getElementById("now");
 const nowLabel = document.getElementById("nowLabel");
-let controller = null, current = -1, pendingPlay = false;
-const controllerReady = window.spotifyReady.then((IFrameAPI) => new Promise((resolve) => {
-  IFrameAPI.createController(document.getElementById("player"),
-    { uri: `spotify:track:${albums[0].track}`, width: "100%", height: 80 },
-    (c) => {
-      controller = c;
-      c.addListener("ready", () => { if (pendingPlay) { pendingPlay = false; c.play(); } });
-      resolve(c);
-    });
-}));
+const npSong = document.getElementById("npSong");
+const npMeta = document.getElementById("npMeta");
+const npToggle = document.getElementById("npToggle");
+const npProg = document.getElementById("npProg");
+const audio = new Audio();
+audio.preload = "auto";
+let current = -1, shown = -1, targetVol = 1;
 
-async function playIndex(i) {
-  if (i === current) return;
-  current = i;
-  const c = await controllerReady;
+function showNow(i, label) {
   const a = albums[i];
   nowEl.style.display = "block";
-  nowLabel.textContent = `No. ${String(i + 1).padStart(2, "0")} · ${a.album}`;
-  pendingPlay = true;
-  c.loadUri(`spotify:track:${a.track}`);
-  setTimeout(() => { if (pendingPlay) { pendingPlay = false; c.play(); } }, 1200);
+  nowLabel.textContent = label;
+  npSong.textContent = a.song;
+  npMeta.textContent = `${a.artist} · ${a.album}`;
+}
+function playIndex(i) {
+  if (i === current) return;
+  current = i;
+  if (shown !== i) { audio.src = albums[i].preview; shown = i; audio.volume = 0; }
+  targetVol = 1;
+  showNow(i, `No. ${String(i + 1).padStart(2, "0")} · Now playing`);
+  audio.play().catch((e) => console.warn("Preview blocked", e));
 }
 function pauseAll() {
   if (current === -1) return;
   current = -1;
-  controller?.pause();
+  targetVol = 0;                       // fade out in the loop, then pause
   nowLabel.textContent = "Paused · look at a record to listen";
 }
+audio.addEventListener("play", () => { npToggle.textContent = "❚❚"; });
+audio.addEventListener("pause", () => { npToggle.textContent = "▶"; });
+audio.addEventListener("ended", () => { current = -1; nowLabel.textContent = "Preview ended · look away and back to replay"; });
+audio.addEventListener("timeupdate", () => { npProg.style.width = `${(audio.currentTime / (audio.duration || 30)) * 100}%`; });
+npToggle.addEventListener("click", () => {
+  if (shown === -1) return;
+  if (audio.paused) { current = shown; targetVol = 1; audio.play(); showNow(shown, `No. ${String(shown + 1).padStart(2, "0")} · Now playing`); }
+  else { audio.pause(); current = -1; nowLabel.textContent = "Paused"; }
+});
 
 // ---------- Controls ----------
 const controls = new PointerLockControls(camera, document.body);
@@ -438,7 +675,6 @@ document.getElementById("enter").addEventListener("click", () => {
   started = true; intro.style.display = "none"; showHud(true);
   if (isTouch) { document.getElementById("touch").style.display = "flex"; hint.textContent = "Drag to look · hold Walk to move"; }
   else controls.lock();
-  controllerReady.then(() => {}); // warm up the player under the user's click
 });
 controls.addEventListener("lock", () => { dir.style.display = "none"; });
 controls.addEventListener("unlock", () => { if (started && dir.style.display !== "grid") { hint.innerHTML = "Paused — click the gallery to keep walking · <kbd>G</kbd> guide"; } });
@@ -556,11 +792,16 @@ function tick() {
     const target = p.idx === current ? 0.75 : 0.35;
     p.pool.material.opacity += (target - p.pool.material.opacity) * 0.08;
   }
+  audio.volume = Math.min(1, Math.max(0, audio.volume + (targetVol - audio.volume) * 0.12));
+  if (targetVol === 0 && audio.volume < 0.02 && !audio.paused) audio.pause();
   ember.intensity = 2 + Math.sin(t * 7) * 0.25 + Math.sin(t * 13) * 0.15;
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
 tick();
+// Handy for checking the far end: open the page with #conservatory to start there.
+if (location.hash === "#conservatory") { camera.position.set(0, EYE, CONS + 0.4); camera.lookAt(0, 2.0, -L); }
+if (location.hash === "#statue") { camera.position.set(-1.4, EYE, -L + 4.4); camera.lookAt(0, 2.2, -L + 1.25); }
 
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
