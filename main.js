@@ -1039,7 +1039,7 @@ async function hangOwn(cands, who) {
   if (!SPOTIFY_CLIENT_ID) sp.remove();
   if (!APPLE_MUSIC_DEVELOPER_TOKEN) ap.remove();
   if (!SPOTIFY_CLIENT_ID || !APPLE_MUSIC_DEVELOPER_TOKEN) dot?.remove?.();
-  if (!SPOTIFY_CLIENT_ID && !APPLE_MUSIC_DEVELOPER_TOKEN) row.remove();
+  if (!SPOTIFY_CLIENT_ID && !APPLE_MUSIC_DEVELOPER_TOKEN) row.remove(); else row.hidden = false;
 }
 document.getElementById("ownSpotify")?.addEventListener("click", () => connectSpotify().catch((e) => { ownStatus.textContent = e.message; }));
 document.getElementById("ownApple")?.addEventListener("click", async () => {
