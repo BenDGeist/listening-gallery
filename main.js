@@ -843,11 +843,15 @@ function applySun() {
     : Math.max(smooth(sunset + 25 * min, sunset + 35 * min, now), 1 - smooth(sunrise - 35 * min, sunrise - 25 * min, now));
   const ps = skyAt(sunDir);   // Preetham sky toward each side and overhead
   const skyLevel = (s) => THREE.MathUtils.clamp(s.lum / skyRef, 0, 1.6);
+  // golden hour (sun below ~15°) and civil twilight after it sets: the light inside takes on the sky's sunset colours
+  const golden = smooth(15, 2, altDeg) * smooth(-2, 0.5, altDeg);
+  const dusk = smooth(1, -2, altDeg) * smooth(-10, -4, altDeg);   // pink → purple glow after sunset
+  const duskCol = skyColor(Math.min(altDeg, 0)).clone().lerp(new THREE.Color(0xff8fa0), 0.35 * smooth(-5, 0, altDeg));
 
   roofMat.color.copy(sky);
   starMat.opacity = 1 - smooth(-14, -4, altDeg);
   hemi.intensity = 0.45 + 0.5 * dayAmt + 0.2 * lampsOn;
-  hemi.color.set(0xfff0d2).lerp(ps.up.color, 0.3 * dayAmt);
+  hemi.color.set(0xfff0d2).lerp(ps.up.color, 0.3 * dayAmt).lerp(sunColor, 0.45 * golden).lerp(duskCol, 0.5 * dusk);
   daylight.color.copy(sky).lerp(sunColor, sunUp); daylight.intensity = 2.5 + 13.5 * dayAmt;
   skyFill.intensity = 1 + 4 * dayAmt;
   sunLight.color.copy(sunColor); sunLight.intensity = SUN_K * air.power * sunUp;
@@ -860,16 +864,18 @@ function applySun() {
   const baseGlass = glassNight.clone().lerp(glassDay.clone().multiply(new THREE.Color(1, 1, 1).lerp(sky, 0.35)), dayAmt);
   const skyGlow = 1 + 0.9 * dayAmt;   // open sky lights the shady side's glass too
   // backlit by the sun, bright enough to bloom, and tinted by it (gold at noon, orange near sunset)
-  glassEast.color.copy(baseGlass).lerp(sunColor, Math.min(1, 1.6 * Math.max(0, east))).multiplyScalar(skyGlow + 2.2 * Math.max(0, east));
-  glassWest.color.copy(baseGlass).lerp(sunColor, Math.min(1, 1.6 * Math.max(0, -east))).multiplyScalar(skyGlow + 2.2 * Math.max(0, -east));
+  const sunWest = sunDir.x < 0 ? 1 : 0;
+  glassEast.color.copy(baseGlass).lerp(sunColor, Math.min(1, 1.6 * Math.max(0, east) + golden * (1 - sunWest))).lerp(duskCol, 0.8 * dusk).multiplyScalar(skyGlow + 2.2 * Math.max(0, east) + 1.2 * dusk);
+  glassWest.color.copy(baseGlass).lerp(sunColor, Math.min(1, 1.6 * Math.max(0, -east) + golden * sunWest)).lerp(duskCol, 0.8 * dusk).multiplyScalar(skyGlow + 2.2 * Math.max(0, -east) + 1.2 * dusk);
   // electric light: fixtures sit low while there's daylight, so the room dims at dusk until the lights come up
   for (const c of ceilLights) c.intensity = 4 + 8 * lampsOn;
   M.ceilGlass.color.set(0xffe2a8).multiplyScalar(0.8 + 0.7 * lampsOn);
   for (const sd of [-1, 1]) {
     const s = sd > 0 ? ps.east : ps.west, sunny = Math.max(0, sd * east), wl = windowLights[sd];
     wl.color.copy(s.color).lerp(new THREE.Color(0xffffff), 0.35);   // skylight seen through that row of windows
-    wl.color.lerp(sunColor, 0.6 * sunny);   // sun scattered by the glass tints that row warm
-    wl.intensity = (WL_SKY * Math.max(skyLevel(s), 0.15 * dayAmt) + WL_SUN * sunny * air.power) * (Q.has("wl") ? parseFloat(Q.get("wl")) : 1);
+    wl.color.lerp(sunColor, Math.min(1, 0.6 * sunny + golden * (sd * sunDir.x > 0 ? 1 : 0.45)));   // sun scattered by the glass tints that row warm
+    wl.color.lerp(duskCol, 0.85 * dusk);
+    wl.intensity = (WL_SKY * Math.max(skyLevel(s), 0.15 * dayAmt) + WL_SUN * Math.max(sunny, 0.6 * golden * (sd * sunDir.x > 0 ? 1 : 0)) * Math.max(air.power, 0.25) + 1.6 * dusk) * (Q.has("wl") ? parseFloat(Q.get("wl")) : 1);
   }
   patchMat.color.copy(sunColor).lerp(new THREE.Color(0xfff2dc), 0.3); patchMat.opacity = PATCH_K * air.power * Math.min(1, Math.abs(east) * 1.5);   // as bright as the sunny windows
   // a beam's light spreads over its whole length, so long, low-sun beams are much fainter than short, steep ones
