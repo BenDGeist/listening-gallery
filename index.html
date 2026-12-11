@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>The Listening Gallery</title>
+<style>
+  :root { --oak: #7a5a34; --cream: #f3ead6; --ink: #2b2114; --gold: #c9a43a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1b140c; color: var(--cream);
+    font-family: "Avenir Next", Avenir, "Futura", "Helvetica Neue", sans-serif; }
+  canvas { display: block; }
+  #intro { position: fixed; inset: 0; display: grid; place-items: center; z-index: 10;
+    background: radial-gradient(ellipse at center, rgba(40,28,14,.72), rgba(16,11,6,.94)); }
+  #intro .card { width: min(560px, 90vw); padding: 40px 44px; background: var(--cream); color: var(--ink);
+    border-top: 10px solid var(--oak); border-bottom: 10px solid var(--oak); text-align: center; }
+  #intro h1 { margin: 0 0 6px; font: 600 34px/1.1 Georgia, serif; letter-spacing: .02em; }
+  #intro .sub { margin: 0 0 22px; text-transform: uppercase; letter-spacing: .28em; font-size: 11px; color: #7a6243; }
+  #intro p { margin: 0 0 18px; font-size: 15px; line-height: 1.5; }
+  #intro .keys { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; font-size: 13px; margin-bottom: 26px; color: #5a4630; }
+  kbd { display: inline-block; min-width: 22px; padding: 2px 6px; border: 1px solid #b9a37c; border-bottom-width: 2px;
+    border-radius: 3px; background: #fffaf0; font: 12px "Avenir Next", sans-serif; }
+  button.enter { padding: 13px 34px; border: 0; background: var(--oak); color: var(--cream); font-size: 14px;
+    letter-spacing: .2em; text-transform: uppercase; cursor: pointer; }
+  button.enter:hover { background: #5f4426; }
+  button.enter:disabled { opacity: .5; cursor: wait; }
+  #loading { margin-top: 14px; font-size: 12px; color: #8a7254; min-height: 1em; }
+  #crosshair { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%;
+    background: rgba(255,245,225,.85); box-shadow: 0 0 0 1px rgba(0,0,0,.35); z-index: 5; pointer-events: none; display: none; }
+  #hint { position: fixed; left: 18px; bottom: 16px; z-index: 5; font-size: 12px; letter-spacing: .04em; color: rgba(243,234,214,.8);
+    text-shadow: 0 1px 2px #000; pointer-events: none; display: none; }
+  #now { position: fixed; right: 16px; top: 16px; width: min(360px, calc(100vw - 32px)); z-index: 6; display: none;
+    background: rgba(28,20,11,.88); border: 1px solid rgba(201,164,58,.45); padding: 10px 10px 6px; }
+  #now .label { font-size: 10px; letter-spacing: .26em; text-transform: uppercase; color: var(--gold); margin: 0 2px 7px; }
+  #directory { position: fixed; inset: 0; z-index: 8; display: none; place-items: center; background: rgba(16,11,6,.7); }
+  #directory .panel { width: min(720px, 92vw); max-height: 82vh; overflow: auto; background: var(--cream); color: var(--ink);
+    border-top: 8px solid var(--oak); padding: 24px 28px; }
+  #directory h2 { margin: 0 0 4px; font: 600 24px Georgia, serif; }
+  #directory .sub { margin: 0 0 16px; font-size: 12px; color: #7a6243; }
+  #directory ol { margin: 0; padding: 0; list-style: none; columns: 2; column-gap: 28px; }
+  #directory li { break-inside: avoid; }
+  #directory button { width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid #e0d2b4;
+    padding: 8px 2px; cursor: pointer; color: var(--ink); font: 14px/1.3 "Avenir Next", sans-serif; }
+  #directory button:hover { background: #ebdfc4; }
+  #directory button b { display: block; font: 600 15px Georgia, serif; }
+  #directory button span { font-size: 12px; color: #6b5639; }
+  #touch { position: fixed; left: 18px; bottom: 44px; z-index: 6; display: none; gap: 10px; }
+  #touch button { width: 64px; height: 64px; border-radius: 50%; border: 1px solid rgba(243,234,214,.5);
+    background: rgba(28,20,11,.6); color: var(--cream); font-size: 12px; letter-spacing: .1em; }
+  #guideBtn { position: fixed; right: 16px; bottom: 16px; z-index: 6; display: none; padding: 9px 14px; border: 1px solid rgba(201,164,58,.6);
+    background: rgba(28,20,11,.75); color: var(--cream); font-size: 11px; letter-spacing: .2em; text-transform: uppercase; cursor: pointer; }
+  @media (max-width: 700px) { #directory ol { columns: 1; } #intro .card { padding: 28px 22px; } }
+</style>
+<script type="importmap">
+  { "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  } }
+</script>
+</head>
+<body>
+  <div id="intro">
+    <div class="card">
+      <div class="sub">A Prairie gallery after Wright's Darwin D. Martin House</div>
+      <h1>The Listening Gallery</h1>
+      <p>Twenty-four records hang along the gallery. Walk up to one and look at it to hear my favourite song from that album.</p>
+      <div class="keys">
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span>
+        <span>Mouse: look</span>
+        <span><kbd>Shift</kbd> stroll faster</span>
+        <span><kbd>G</kbd> gallery guide</span>
+      </div>
+      <button class="enter" id="enter" disabled>Enter the gallery</button>
+      <div id="loading">Hanging the records…</div>
+    </div>
+  </div>
+
+  <div id="crosshair"></div>
+  <div id="hint">Look at a record to play it · <kbd>G</kbd> guide · <kbd>Esc</kbd> pause</div>
+  <div id="now"><div class="label" id="nowLabel">Now playing</div><div id="player"></div></div>
+  <button id="guideBtn">Guide</button>
+  <div id="touch"><button id="walkBtn">Walk</button></div>
+
+  <div id="directory">
+    <div class="panel">
+      <h2>Gallery guide</h2>
+      <div class="sub">Pick a record to walk straight to it.</div>
+      <ol id="dirList"></ol>
+    </div>
+  </div>
+
+  <script>
+    // The Spotify iFrame API calls this global when it loads; main.js waits on the promise.
+    window.spotifyReady = new Promise((resolve) => { window.onSpotifyIframeApiReady = resolve; });
+  </script>
+  <script src="https://open.spotify.com/embed/iframe-api/v1" async></script>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
