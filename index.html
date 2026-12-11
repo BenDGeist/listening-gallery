@@ -24,9 +24,7 @@
     letter-spacing: .18em; text-transform: uppercase; cursor: pointer; }
   #intro button.enter:hover { background: #4a3419; }
   #intro button.enter:disabled { opacity: .5; cursor: wait; }
-  #loading, #ownStatus { min-height: 1em; margin-top: 8px; font: italic 13px Georgia, serif; color: #8a5a34; }
-  #intro .own { margin: 18px 0 0; font: 14px "IM Fell English", Georgia, serif; color: #5a4630; }
-  #intro .own button { border: 0; background: none; padding: 0; font: inherit; color: #5f4426; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  #loading { min-height: 1em; margin-top: 8px; font: italic 13px Georgia, serif; color: #8a5a34; }
   #intro .keys { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid #d3c19c; font: 13px "Avenir Next", Avenir, sans-serif; color: #6b5639; line-height: 2; }
   kbd { display: inline-block; padding: 0 5px; border: 1px solid #b59a6a; border-radius: 2px; background: #f8f1df; color: #3a2c1c; font: 11px/1.5 "Avenir Next", Avenir, sans-serif; }
   @media (max-width: 560px) { #intro .card { padding: 26px 22px; } #intro h1 { font-size: 30px; } }
@@ -63,7 +61,6 @@
     background: rgba(28,20,11,.6); color: var(--cream); font-size: 12px; letter-spacing: .1em; }
   #guideBtn { position: fixed; right: 16px; bottom: 16px; z-index: 6; display: none; padding: 9px 14px; border: 1px solid rgba(201,164,58,.6);
     background: rgba(28,20,11,.75); color: var(--cream); font-size: 11px; letter-spacing: .2em; text-transform: uppercase; cursor: pointer; }
-  #whoseBtn { border: 0; background: none; padding: 0; font: inherit; color: var(--oak); text-decoration: underline; cursor: pointer; }
   @media (max-width: 700px) { #directory ol { columns: 1; } #intro .card { padding: 28px 22px; } }
 </style>
 <script type="importmap">
@@ -86,8 +83,6 @@
       <p class="lede">Twenty-four records hang along the gallery. Walk up to one and look at it to hear my favourite song from that album.</p>
       <button class="enter" id="enter" disabled>Enter the gallery</button>
       <div id="loading">Hanging the records…</div>
-      <p class="own" hidden>Or hang your own top albums: <button id="ownSpotify">Spotify</button> · <button id="ownApple">Apple Music</button></p>
-      <div id="ownStatus"></div>
       <p class="keys"><kbd>WASD</kbd> walk &nbsp; <kbd>Mouse</kbd> look &nbsp; <kbd>Shift</kbd> faster &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>G</kbd> guide</p>
     </div>
   </div>
@@ -106,11 +101,11 @@
   <div id="directory">
     <div class="panel">
       <h2>Gallery guide</h2>
-      <div class="sub">Pick a record to walk straight to it. <button id="whoseBtn" hidden>Back to Ben's records</button></div>
+      <div class="sub">Pick a record to walk straight to it.</div>
       <ol id="dirList"></ol>
     </div>
   </div>
 
-  <script type="module" src="./main.js?v=15"></script>
+  <script type="module" src="./main.js?v=16"></script>
 </body>
 </html>
