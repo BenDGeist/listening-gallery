@@ -311,9 +311,11 @@ box(W, 0.2, 0.22, M.oak, 0, H - 0.1, CONS); if (TAIL) box(W, 0.2, 0.22, M.oak, 0
 
 // ---------- Lighting ----------
 const hemi = new THREE.HemisphereLight(0xfff0d2, 0x4a3822, 1.0); scene.add(hemi);
+// Ceiling fixtures: low by day (daylight does the work), full once the lamps come on after dusk
+const ceilLights = [];
 for (let z = -6; z > -L; z -= 16) {
   const p = new THREE.PointLight(0xffd8a0, 12, 20, 1.5);
-  p.position.set(0, H - 0.4, z); scene.add(p);
+  p.position.set(0, H - 0.4, z); scene.add(p); ceilLights.push(p);
 }
 
 // ---------- Bays: brick piers, clerestory glass, and the records ----------
@@ -844,7 +846,7 @@ function applySun() {
 
   roofMat.color.copy(sky);
   starMat.opacity = 1 - smooth(-14, -4, altDeg);
-  hemi.intensity = 0.65 + 0.35 * dayAmt;
+  hemi.intensity = 0.45 + 0.5 * dayAmt + 0.2 * lampsOn;
   hemi.color.set(0xfff0d2).lerp(ps.up.color, 0.3 * dayAmt);
   daylight.color.copy(sky).lerp(sunColor, sunUp); daylight.intensity = 2.5 + 13.5 * dayAmt;
   skyFill.intensity = 1 + 4 * dayAmt;
@@ -857,8 +859,12 @@ function applySun() {
   const east = THREE.MathUtils.clamp(sunDir.x * 3, -1, 1) * sunUp;
   const baseGlass = glassNight.clone().lerp(glassDay.clone().multiply(new THREE.Color(1, 1, 1).lerp(sky, 0.35)), dayAmt);
   const skyGlow = 1 + 0.9 * dayAmt;   // open sky lights the shady side's glass too
-  glassEast.color.copy(baseGlass).multiplyScalar(skyGlow + 2.2 * Math.max(0, east));   // backlit by the sun, bright enough to bloom
-  glassWest.color.copy(baseGlass).multiplyScalar(skyGlow + 2.2 * Math.max(0, -east));
+  // backlit by the sun, bright enough to bloom, and tinted by it (gold at noon, orange near sunset)
+  glassEast.color.copy(baseGlass).lerp(sunColor, Math.min(1, 1.6 * Math.max(0, east))).multiplyScalar(skyGlow + 2.2 * Math.max(0, east));
+  glassWest.color.copy(baseGlass).lerp(sunColor, Math.min(1, 1.6 * Math.max(0, -east))).multiplyScalar(skyGlow + 2.2 * Math.max(0, -east));
+  // electric light: fixtures sit low while there's daylight, so the room dims at dusk until the lights come up
+  for (const c of ceilLights) c.intensity = 4 + 8 * lampsOn;
+  M.ceilGlass.color.set(0xffe2a8).multiplyScalar(0.8 + 0.7 * lampsOn);
   for (const sd of [-1, 1]) {
     const s = sd > 0 ? ps.east : ps.west, sunny = Math.max(0, sd * east), wl = windowLights[sd];
     wl.color.copy(s.color).lerp(new THREE.Color(0xffffff), 0.35);   // skylight seen through that row of windows
