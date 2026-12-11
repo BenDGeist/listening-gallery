@@ -106,6 +106,10 @@
     </div>
   </div>
 
-  <script type="module" src="./main.js?v=18"></script>
+  <script type="module">
+    // version.txt is never cached, so every visit loads the newest build (GitHub Pages caches pages for 10 minutes)
+    const v = await fetch("./version.txt", { cache: "no-store" }).then((r) => r.text()).catch(() => String(Date.now()));
+    import(`./main.js?v=${v.trim()}`);
+  </script>
 </body>
 </html>
