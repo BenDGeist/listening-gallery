@@ -1069,12 +1069,13 @@ function playIndex(i) {
   audio.play().catch((e) => console.warn("Preview blocked", e));
 }
 // iPhones ignore audio.volume (it always reads 1), so the fade can't run there; pause straight away instead
+let pauseAsked = 0;
 const canFade = (() => { const a = new Audio(); a.volume = 0.5; return a.volume === 0.5; })();
 function pauseAll() {
   if (current === -1) return;
   current = -1;
-  targetVol = 0;                       // fade out in the loop, then pause
-  if (!canFade) audio.pause();
+  targetVol = 0; pauseAsked = performance.now();   // fade out in the loop, then pause
+  if (!canFade || PHONE) audio.pause();           // phones: stop straight away (their browsers often ignore volume)
   nowLabel.textContent = "Paused · look at a record to listen";
 }
 audio.addEventListener("play", () => { npToggle.textContent = "❚❚"; });
@@ -1369,7 +1370,8 @@ function tick() {
     if (p.slide > 0.01) p.disc.rotation.z -= dt * 3.5 * Math.min(1, p.slide * 3);   // 33⅓ rpm
   }
   audio.volume = Math.min(1, Math.max(0, audio.volume + (targetVol - audio.volume) * 0.12));
-  if (targetVol === 0 && audio.volume < 0.02 && !audio.paused) audio.pause();
+  // pause once faded, or after 0.8 s regardless (some browsers never actually change the volume)
+  if (targetVol === 0 && !audio.paused && (audio.volume < 0.02 || performance.now() - pauseAsked > 800)) audio.pause();
   plantTime.value = t;
   for (const f of animators) f(t, dt);
   if (Q.has("nopost")) renderer.render(scene, camera); else composer.render(dt);
