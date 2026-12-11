@@ -15,6 +15,7 @@
   #intro .card { width: min(560px, 90vw); padding: 40px 44px; background: var(--cream); color: var(--ink);
     border-top: 10px solid var(--oak); border-bottom: 10px solid var(--oak); text-align: center; }
   #intro h1 { margin: 0 0 6px; font: 600 34px/1.1 Georgia, serif; letter-spacing: .02em; }
+  #intro .time { margin: -10px 0 14px; font: italic 14px Georgia, serif; color: #7a6243; }
   #intro .sub { margin: 0 0 22px; text-transform: uppercase; letter-spacing: .28em; font-size: 11px; color: #7a6243; }
   #intro p { margin: 0 0 18px; font-size: 15px; line-height: 1.5; }
   #intro .keys { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; font-size: 13px; margin-bottom: 26px; color: #5a4630; }
@@ -62,8 +63,12 @@
 </style>
 <script type="importmap">
   { "imports": {
-      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/",
+      "three/examples/jsm/": "https://unpkg.com/three@0.170.0/examples/jsm/",
+      "postprocessing": "https://esm.sh/postprocessing@6.39.6?external=three",
+      "n8ao": "https://esm.sh/n8ao@2.1.1?external=three,postprocessing",
+      "@dimforge/rapier3d-compat": "https://esm.sh/@dimforge/rapier3d-compat@0.14.0"
   } }
 </script>
 </head>
@@ -72,11 +77,13 @@
     <div class="card">
       <div class="sub">A Prairie gallery after Wright's Darwin D. Martin House</div>
       <h1>The Listening Gallery</h1>
+      <p id="buffaloTime" class="time"></p>
       <p>Twenty-four records hang along the gallery. Walk up to one and look at it to hear my favourite song from that album.</p>
       <div class="keys">
         <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span>
         <span>Mouse: look</span>
         <span><kbd>Shift</kbd> stroll faster</span>
+        <span><kbd>Space</kbd> jump</span>
         <span><kbd>G</kbd> gallery guide</span>
       </div>
       <button class="enter" id="enter" disabled>Enter the gallery</button>
