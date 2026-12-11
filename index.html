@@ -63,16 +63,6 @@
     background: rgba(28,20,11,.75); color: var(--cream); font-size: 11px; letter-spacing: .2em; text-transform: uppercase; cursor: pointer; }
   @media (max-width: 700px) { #directory ol { columns: 1; } #intro .card { padding: 28px 22px; } }
 </style>
-<script type="importmap">
-  { "imports": {
-      "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
-      "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/",
-      "three/examples/jsm/": "https://unpkg.com/three@0.170.0/examples/jsm/",
-      "postprocessing": "https://esm.sh/postprocessing@6.39.6?external=three",
-      "n8ao": "https://esm.sh/n8ao@2.1.1?external=three,postprocessing",
-      "@dimforge/rapier3d-compat": "https://esm.sh/@dimforge/rapier3d-compat@0.14.0"
-  } }
-</script>
 </head>
 <body>
   <div id="intro">
@@ -80,7 +70,7 @@
       <div class="sub">After Wright's Martin House, Buffalo</div>
       <h1>The Listening Gallery</h1>
       <p id="buffaloTime" class="time"></p>
-      <p class="lede">Twenty-four records hang along the gallery. Walk up to one and look at it to hear my favourite song from that album.</p>
+      <p class="lede">These are my 24 favourite albums I listened to in 2026, each with my favourite song from it. Walk up to a record and look at it to hear the song.</p>
       <button class="enter" id="enter" disabled>Enter the gallery</button>
       <div id="loading">Hanging the records…</div>
       <p class="keys"><kbd>WASD</kbd> walk &nbsp; <kbd>Mouse</kbd> look &nbsp; <kbd>Shift</kbd> faster &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>G</kbd> guide</p>
@@ -109,7 +99,7 @@
   <script type="module">
     // version.txt is never cached, so every visit loads the newest build (GitHub Pages caches pages for 10 minutes)
     const v = await fetch("./version.txt", { cache: "no-store" }).then((r) => r.text()).catch(() => String(Date.now()));
-    import(`./main.js?v=${v.trim()}`).then(() => sessionStorage.removeItem("lg_retry")).catch((e) => {
+    import(`./build/gallery.js?v=${v.trim()}`).then(() => sessionStorage.removeItem("lg_retry")).catch((e) => {
       // a dropped download on the first visit after an update: try once more with a fresh page
       if (!sessionStorage.getItem("lg_retry")) { sessionStorage.setItem("lg_retry", "1"); location.reload(); }
       else document.getElementById("loading").textContent = "Couldn't load the gallery. Try refreshing.";

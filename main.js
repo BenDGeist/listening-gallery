@@ -5,13 +5,13 @@ import { Sky } from "three/addons/objects/Sky.js";
 import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, VignetteEffect, NoiseEffect, BlendFunction, HueSaturationEffect } from "postprocessing";
 import { N8AOPostPass } from "n8ao";
-import { albums } from "./albums.js?v=4";
-import { makePlant, plantTime } from "./plants.js?v=4";
-import { sunPosition, buffaloDate, buffaloClock, sunTimes } from "./sun.js?v=5";
-import { world, solid, makePlayer } from "./physics.js?v=4";
-import { placeModel } from "./models.js?v=4";
-import { buildFireplace } from "./fireplace.js?v=4";
-import { RetroEffect, RETRO_LINES } from "./retro.js?v=5";
+import { albums } from "./albums.js";
+import { makePlant, plantTime } from "./plants.js";
+import { sunPosition, buffaloDate, buffaloClock, sunTimes } from "./sun.js";
+import { world, solid, makePlayer } from "./physics.js";
+import { placeModel } from "./models.js";
+import { buildFireplace } from "./fireplace.js";
+import { RetroEffect, RETRO_LINES } from "./retro.js";
 
 // ---------- Gallery dimensions (metres) ----------
 const W = 9;            // hall width
@@ -646,16 +646,20 @@ const hourParam = new URLSearchParams(location.search).get("hour");
 // cast shadows everywhere except through the clerestory openings, so sunlight only enters where the windows are.
 const sunLight = new THREE.DirectionalLight(0xfff0d6, 0);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.mapSize.set(4096, 4096);
 sunLight.shadow.bias = -0.0004; sunLight.shadow.normalBias = 0.03;
-Object.assign(sunLight.shadow.camera, { left: -15, right: 15, top: 15, bottom: -15, near: 1, far: 90 });
+const SHADOW_R = Q.has("sr") ? parseFloat(Q.get("sr")) : L / 2 + 4;   // one shadow map covers the whole building
+Object.assign(sunLight.shadow.camera, { left: -SHADOW_R, right: SHADOW_R, top: SHADOW_R, bottom: -SHADOW_R, near: 1, far: 2 * SHADOW_R + 80 });
 sunLight.shadow.camera.updateProjectionMatrix();
 scene.add(sunLight); scene.add(sunLight.target);
-const SUN_K = Q.has("sun") ? parseFloat(Q.get("sun")) : 2.4;
+// Bounce light: sun landing on the floor or a wall lights up what's around it, warm and soft
+const bounces = Array.from({ length: 2 }, () => { const b = new THREE.PointLight(0xffd8a8, 0, 6, 2); scene.add(b); return b; });
+let bounceK = 0;
+const SUN_K = Q.has("sun") ? parseFloat(Q.get("sun")) : 7;
 function followSun() {
-  const z = Math.round((camera.position.z - 5) / 0.5) * 0.5;   // snapped so shadow edges don't crawl as you walk
-  sunLight.target.position.set(0, 1, z); sunLight.target.updateMatrixWorld();
-  sunLight.position.copy(sunLight.target.position).addScaledVector(sunDir, 40);
+  const fz = SHADOW_R >= L / 2 ? zMid : Math.round((camera.position.z - SHADOW_R * 0.5) / 0.5) * 0.5;
+  sunLight.target.position.set(0, 1, fz); sunLight.target.updateMatrixWorld();
+  sunLight.position.copy(sunLight.target.position).addScaledVector(sunDir, SHADOW_R + 40);
 }
 // Sunlight colour and strength from the atmosphere: light that crosses more air (low sun) loses more blue.
 // Air mass by Kasten & Young (1989); optical depths are sea-level Rayleigh scattering plus a light aerosol haze.
@@ -720,12 +724,20 @@ const patchMat = new THREE.MeshBasicMaterial({ map: (() => { const t = artGlassT
     g.putImageData(img, 0, 0);
   }),
   color: 0xffe2b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-const beamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-// beams thin out as you walk into them (like real dusty light, which you only see from a distance)
-beamMat.onBeforeCompile = (sh) => {
-  sh.vertexShader = sh.vertexShader.replace("void main() {", "varying float vDepth;\nvoid main() {").replace("#include <project_vertex>", "#include <project_vertex>\nvDepth = -mvPosition.z;");
-  sh.fragmentShader = sh.fragmentShader.replace("void main() {", "varying float vDepth;\nvoid main() {").replace("#include <dithering_fragment>", "#include <dithering_fragment>\ngl_FragColor.rgb *= smoothstep(0.6, 3.5, vDepth);");
-};
+// Light shafts: each window's beam is traced along the real sun direction. The shader makes it read like light scattering
+// in dusty air: brightest where you look through the most of it, soft at the edges, fading along its length and as you walk in.
+const beamMat = new THREE.ShaderMaterial({
+  uniforms: { color: { value: new THREE.Color(0xfff0d6) }, opacity: { value: 0 } },
+  vertexShader: `attribute vec4 color; varying float vA; varying vec3 vN; varying vec3 vV;
+    void main() { vA = color.a; vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = mv.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `uniform vec3 color; uniform float opacity; varying float vA; varying vec3 vN; varying vec3 vV;
+    void main() {
+      float face = abs(dot(normalize(vN), normalize(-vV)));          // edge-on sides fade out, so the shaft has soft edges
+      float a = opacity * vA * vA * pow(face, 1.6) * smoothstep(0.6, 3.5, -vV.z);
+      gl_FragColor = vec4(color * a, 1.0);
+    }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+});
 const winY = (RAIL + H) / 2 + 0.02, winW = BAY - 1.3, winH = 0.82;
 const moteMat = new THREE.PointsMaterial({ size: 0.018, color: 0xfff1d0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
 const patches = [];
@@ -749,7 +761,7 @@ for (const sd of [-1, 1]) for (let i = 0; i < PER_SIDE; i++) {
   // beam: 4 side quads from the window rectangle (alpha 1) to the patch (alpha 0)
   const bg = new THREE.BufferGeometry();
   bg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(8 * 3), 3));
-  const col = new Float32Array(8 * 4); for (let k = 0; k < 8; k++) col.set(k < 4 ? [1, 0.92, 0.78, 1] : [1, 0.92, 0.78, 0], k * 4);
+  const col = new Float32Array(8 * 4); for (let k = 0; k < 8; k++) col.set(k < 4 ? [1, 0.92, 0.78, 1] : [1, 0.92, 0.78, 0.15], k * 4);
   bg.setAttribute("color", new THREE.BufferAttribute(col, 4));
   bg.setIndex([0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]);
   const beam = new THREE.Mesh(bg, beamMat); beam.frustumCulled = false; scene.add(beam);
@@ -760,7 +772,7 @@ for (const sd of [-1, 1]) for (let i = 0; i < PER_SIDE; i++) {
   const seeds = Array.from({ length: MOTES }, () => [rand(), rand(), rand(), rand() * 6.28]);
   patches.push({ sd, z: bayZ(i), patch, beam, motes, seeds, corners: [], hits: [] });
 }
-const corner = new THREE.Vector3(), hit = new THREE.Vector3();
+const corner = new THREE.Vector3(), hit = new THREE.Vector3(), pc0 = new THREE.Vector3();
 function traceWindow(p) {
   const pos = p.patch.geometry.attributes.position, bpos = p.beam.geometry.attributes.position;
   const wx = p.sd * (W / 2 - 0.03), far = -p.sd * (W / 2 - 0.035);
@@ -775,9 +787,12 @@ function traceWindow(p) {
     if (!onFloor) hit.y = Math.max(0.02, hit.y);
     pos.setXYZ(k, hit.x, hit.y, hit.z);
     p.corners[k] = corner.clone(); p.hits[k] = hit.clone();
-    bpos.setXYZ(k, corner.x, corner.y, corner.z); bpos.setXYZ(k + 4, hit.x, hit.y, hit.z);
+    bpos.setXYZ(k, corner.x, corner.y, corner.z);
   });
-  pos.needsUpdate = bpos.needsUpdate = true;
+  // the far end of the shaft spreads a little wider than the patch, as scattered light does
+  pc0.set(0, 0, 0); p.hits.forEach((h) => pc0.add(h)); pc0.multiplyScalar(0.25);
+  p.hits.forEach((h, k) => { const w = h.clone().sub(pc0).multiplyScalar(1.25).add(pc0); bpos.setXYZ(k + 4, w.x, w.y, w.z); });
+  pos.needsUpdate = bpos.needsUpdate = true; p.beam.geometry.computeVertexNormals();
 }
 // Soft shafts of light under the glass roof
 const shaftTex = canvasTex(64, 256, (g, w, h) => {
@@ -794,7 +809,7 @@ for (const [x, z] of [[-2.6, zA - 1.4], [1.4, zA - 2.2], [-0.6, zC + 0.4], [2.7,
   sh.userData.top = new THREE.Vector3(x, H + 0.5, z); scene.add(sh); shafts.push(sh);
 }
 
-const WL_SKY = 1.4, WL_SUN = 0.5;   // the sun itself now comes in as real light; WL_SUN is just its glow off the glass
+const WL_SKY = 1.1, WL_SUN = 0.4;   // the sun itself now comes in as real light; WL_SUN is just its glow off the glass
 const glassDay = new THREE.Color(0xf6e6c2), glassNight = new THREE.Color(0x2c2d3c);
 function applySun() {
   const date = buffaloDate(hourParam == null ? null : parseFloat(hourParam));
@@ -814,12 +829,13 @@ function applySun() {
 
   roofMat.color.copy(sky);
   starMat.opacity = 1 - smooth(-14, -4, altDeg);
-  hemi.intensity = 0.8 + 0.6 * dayAmt;
+  hemi.intensity = 0.65 + 0.35 * dayAmt;
   hemi.color.set(0xfff0d2).lerp(ps.up.color, 0.3 * dayAmt);
   daylight.color.copy(sky).lerp(sunColor, sunUp); daylight.intensity = 2.5 + 13.5 * dayAmt;
   skyFill.intensity = 1 + 4 * dayAmt;
   sunLight.color.copy(sunColor); sunLight.intensity = SUN_K * air.power * sunUp;
   sunLight.visible = sunUp > 0; followSun();
+  bounceK = SUN_K * air.power * sunUp; for (const b of bounces) b.color.copy(sunColor).lerp(new THREE.Color(0xffd8a8), 0.4);
   scene.background.copy(sky).multiplyScalar(0.25);
 
   // windows: the sunny side's art glass glows; each window throws a patch and a beam
@@ -834,8 +850,10 @@ function applySun() {
     wl.intensity = (WL_SKY * Math.max(skyLevel(s), 0.15 * dayAmt) + WL_SUN * sunny) * (Q.has("wl") ? parseFloat(Q.get("wl")) : 1);
   }
   patchMat.color.copy(sunColor); patchMat.opacity = 0.32 * sunUp;   // a coloured art-glass tint on top of the real sunlight
-  beamMat.color.copy(sunColor); beamMat.opacity = 0.16 * sunUp;
-  moteMat.opacity = 0.8 * sunUp;
+  // a beam's light spreads over its whole length, so long, low-sun beams are much fainter than short, steep ones
+  const beamLen = Math.min((winY - 0.3) / Math.max(sunDir.y, 0.01), W / Math.max(Math.abs(sunDir.x), 0.01));
+  beamMat.uniforms.color.value.copy(sunColor); beamMat.uniforms.opacity.value = 0.32 * sunUp * THREE.MathUtils.clamp(2.5 / beamLen, 0.15, 1);
+  moteMat.opacity = 0.8 * sunUp * THREE.MathUtils.clamp(4 / beamLen, 0.25, 1);
   for (const p of patches) {
     const lit = sunUp > 0 && sunDir.x * p.sd > 0.05 && sunDir.y > 0.02;
     p.patch.visible = p.beam.visible = p.motes.visible = lit;
@@ -857,6 +875,20 @@ function applySun() {
 }
 applySun();
 setInterval(applySun, 60000);
+// put the two bounce lights at the sunlit patches nearest the visitor, nudged off the surface into the room
+const pc = new THREE.Vector3();
+animators.push(() => {
+  const lit = patches.filter((p) => p.patch.visible && p.hits.length === 4).map((p) => {
+    pc.set(0, 0, 0); p.hits.forEach((h) => pc.add(h)); pc.multiplyScalar(0.25);
+    return { c: pc.clone(), d: pc.distanceToSquared(camera.position) };
+  }).sort((a, b) => a.d - b.d);
+  bounces.forEach((b, k) => {
+    const s = lit[k];
+    if (!s) { b.intensity = 0; return; }
+    b.position.copy(s.c); if (s.c.y < 0.2) b.position.y = 0.45; else b.position.x *= 0.8;
+    b.intensity = 1.6 * bounceK;
+  });
+});
 // float the dust motes slowly through each lit beam
 const mA = new THREE.Vector3(), mB = new THREE.Vector3();
 animators.push((t) => {
@@ -1147,7 +1179,7 @@ const placePlayer = () => player.teleport(camera.position.x, camera.position.z, 
     }
     const caster = new THREE.Mesh(new THREE.ShapeGeometry(s), casterMat);
     caster.position.set(sd * (W / 2 + 0.03), 0, 0); caster.rotation.y = Math.PI / 2;   // shape x runs down the hall (-z)
-    caster.castShadow = true; caster.renderOrder = -1; scene.add(caster);
+    caster.castShadow = !Q.has("nocaster"); caster.renderOrder = -1; scene.add(caster);
   }
 }
 // Everything solid catches the sun and casts shadows
