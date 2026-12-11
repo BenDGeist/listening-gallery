@@ -30,6 +30,9 @@ const CONS_END = CONS - COURT;       // where the second half of the gallery beg
 
 // ---------- Renderer / scene ----------
 const Q = new URLSearchParams(location.search);
+// The clerestory is textured art glass, which scatters sunlight: no crisp sun patches indoors, just a soft glow from the
+// windows (the area lights, brighter and warmer on the sunny side). ?directsun brings back clear-glass sun for comparison.
+const DIRECT_THROUGH_GLASS = Q.has("directsun");
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance", stencil: false });
 const RETRO = !Q.has("hd");    // ?hd turns the retro pixel look off
 const pixelRatio = () => (RETRO ? Math.min(1, RETRO_LINES / innerHeight) : Math.min(devicePixelRatio, 1.5));
@@ -258,7 +261,7 @@ const M = {
   brick: (rx, ry) => new THREE.MeshStandardMaterial({ map: brickTex(rx, ry), roughness: 0.9 }),
   oak: new THREE.MeshStandardMaterial({ map: oakTex(2, 1), roughness: 0.6 }),
   oakLight: new THREE.MeshStandardMaterial({ map: oakTex(1, 1, true), roughness: 0.55 }),
-  floor: new THREE.MeshStandardMaterial({ map: floorTex(), roughness: 0.55, metalness: 0.02 }),
+  floor: new THREE.MeshStandardMaterial({ map: floorTex(), roughness: 0.86, metalness: 0, envMapIntensity: 0.25 }),   // waxed but worn oak: soft sheen, no mirror
   glass: new THREE.MeshBasicMaterial({ map: (() => { const t = artGlassTex(); t.wrapS = THREE.RepeatWrapping; t.repeat.set(5, 1); return t; })(), color: 0xf6e6c2 }),
   glassWide: new THREE.MeshBasicMaterial({ map: artGlassTex(true), color: 0xffffff }),
   ceilGlass: new THREE.MeshBasicMaterial({ map: artGlassTex(), color: 0xffe2a8 }),
@@ -655,7 +658,7 @@ scene.add(sunLight); scene.add(sunLight.target);
 // Bounce light: sun landing on the floor or a wall lights up what's around it, warm and soft
 const bounces = Array.from({ length: 2 }, () => { const b = new THREE.PointLight(0xffd8a8, 0, 6, 2); scene.add(b); return b; });
 let bounceK = 0;
-const SUN_K = Q.has("sun") ? parseFloat(Q.get("sun")) : 7;
+const SUN_K = Q.has("sun") ? parseFloat(Q.get("sun")) : 3.2;
 function followSun() {
   const fz = SHADOW_R >= L / 2 ? zMid : Math.round((camera.position.z - SHADOW_R * 0.5) / 0.5) * 0.5;
   sunLight.target.position.set(0, 1, fz); sunLight.target.updateMatrixWorld();
@@ -714,18 +717,18 @@ const smooth = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a),
 
 // Sun through each clerestory window: the window's four corners are traced along the sunlight onto the floor or the
 // opposite wall, giving a coloured art-glass patch, and a faint beam of dusty light joins the window to its patch.
-const patchMat = new THREE.MeshBasicMaterial({ map: (() => { const t = artGlassTex(); return t; })(),
-  alphaMap: canvasTex(128, 128, (g, w, h) => {   // soft edges so each patch fades out like real light through glass
+// Each window's glow lands on the wall or floor where the sun angle points it, as a big soft blur (the art glass scatters it),
+// as bright as that window is glowing.
+const patchMat = new THREE.MeshBasicMaterial({
+  alphaMap: canvasTex(128, 128, (g, w, h) => {
     const img = g.createImageData(w, h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const e = (v) => Math.min(1, Math.min(v, 1 - v) / 0.28), f = e(x / (w - 1)) * e(y / (h - 1));
-      const v = Math.round(255 * f * f * (3 - 2 * f)); img.data.set([v, v, v, 255], (y * w + x) * 4);
+      const e = (v) => { const d = Math.max(0, Math.abs(v - 0.5) - 0.12) / 0.38; return Math.exp(-4.5 * d * d); };   // flat-ish middle, long soft falloff
+      const v = Math.round(255 * e(x / (w - 1)) * e(y / (h - 1))); img.data.set([v, v, v, 255], (y * w + x) * 4);
     }
     g.putImageData(img, 0, 0);
   }),
   color: 0xffe2b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-// Light shafts: each window's beam is traced along the real sun direction. The shader makes it read like light scattering
-// in dusty air: brightest where you look through the most of it, soft at the edges, fading along its length and as you walk in.
 const beamMat = new THREE.ShaderMaterial({
   uniforms: { color: { value: new THREE.Color(0xfff0d6) }, opacity: { value: 0 } },
   vertexShader: `attribute vec4 color; varying float vA; varying vec3 vN; varying vec3 vV;
@@ -785,13 +788,13 @@ function traceWindow(p) {
     const t = onFloor ? (corner.y - 0.012) / sunDir.y : (wx - far) / sunDir.x;
     hit.copy(corner).addScaledVector(sunDir, -t);
     if (!onFloor) hit.y = Math.max(0.02, hit.y);
-    pos.setXYZ(k, hit.x, hit.y, hit.z);
     p.corners[k] = corner.clone(); p.hits[k] = hit.clone();
     bpos.setXYZ(k, corner.x, corner.y, corner.z);
   });
   // the far end of the shaft spreads a little wider than the patch, as scattered light does
   pc0.set(0, 0, 0); p.hits.forEach((h) => pc0.add(h)); pc0.multiplyScalar(0.25);
   p.hits.forEach((h, k) => { const w = h.clone().sub(pc0).multiplyScalar(1.25).add(pc0); bpos.setXYZ(k + 4, w.x, w.y, w.z); });
+  p.hits.forEach((h, k) => { const w = h.clone().sub(pc0).multiplyScalar(1.7).add(pc0); if (w.y < 0.012) w.y = 0.012; pos.setXYZ(k, w.x, w.y, w.z); });
   pos.needsUpdate = bpos.needsUpdate = true; p.beam.geometry.computeVertexNormals();
 }
 // Soft shafts of light under the glass roof
@@ -809,7 +812,7 @@ for (const [x, z] of [[-2.6, zA - 1.4], [1.4, zA - 2.2], [-0.6, zC + 0.4], [2.7,
   sh.userData.top = new THREE.Vector3(x, H + 0.5, z); scene.add(sh); shafts.push(sh);
 }
 
-const WL_SKY = 1.1, WL_SUN = 0.4;   // the sun itself now comes in as real light; WL_SUN is just its glow off the glass
+const WL_SKY = 1.3, WL_SUN = 3.2, PATCH_K = Q.has("pk") ? parseFloat(Q.get("pk")) : 0.55;   // the sun itself now comes in as real light; WL_SUN is just its glow off the glass
 const glassDay = new THREE.Color(0xf6e6c2), glassNight = new THREE.Color(0x2c2d3c);
 function applySun() {
   const date = buffaloDate(hourParam == null ? null : parseFloat(hourParam));
@@ -847,16 +850,17 @@ function applySun() {
   for (const sd of [-1, 1]) {
     const s = sd > 0 ? ps.east : ps.west, sunny = Math.max(0, sd * east), wl = windowLights[sd];
     wl.color.copy(s.color).lerp(new THREE.Color(0xffffff), 0.35);   // skylight seen through that row of windows
-    wl.intensity = (WL_SKY * Math.max(skyLevel(s), 0.15 * dayAmt) + WL_SUN * sunny) * (Q.has("wl") ? parseFloat(Q.get("wl")) : 1);
+    wl.color.lerp(sunColor, 0.6 * sunny);   // sun scattered by the glass tints that row warm
+    wl.intensity = (WL_SKY * Math.max(skyLevel(s), 0.15 * dayAmt) + WL_SUN * sunny * air.power) * (Q.has("wl") ? parseFloat(Q.get("wl")) : 1);
   }
-  patchMat.color.copy(sunColor); patchMat.opacity = 0.32 * sunUp;   // a coloured art-glass tint on top of the real sunlight
+  patchMat.color.copy(sunColor).lerp(new THREE.Color(0xfff2dc), 0.3); patchMat.opacity = PATCH_K * air.power * Math.min(1, Math.abs(east) * 1.5);   // as bright as the sunny windows
   // a beam's light spreads over its whole length, so long, low-sun beams are much fainter than short, steep ones
   const beamLen = Math.min((winY - 0.3) / Math.max(sunDir.y, 0.01), W / Math.max(Math.abs(sunDir.x), 0.01));
   beamMat.uniforms.color.value.copy(sunColor); beamMat.uniforms.opacity.value = 0.32 * sunUp * THREE.MathUtils.clamp(2.5 / beamLen, 0.15, 1);
   moteMat.opacity = 0.8 * sunUp * THREE.MathUtils.clamp(4 / beamLen, 0.25, 1);
   for (const p of patches) {
     const lit = sunUp > 0 && sunDir.x * p.sd > 0.05 && sunDir.y > 0.02;
-    p.patch.visible = p.beam.visible = p.motes.visible = lit;
+    p.patch.visible = lit; p.beam.visible = p.motes.visible = lit && DIRECT_THROUGH_GLASS;
     if (lit) traceWindow(p);
   }
   shaftMat.color.copy(sunColor);
@@ -1173,7 +1177,7 @@ const placePlayer = () => player.teleport(camera.position.x, camera.position.z, 
   const casterMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
   for (const sd of [-1, 1]) {
     const s = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(L, 0), new THREE.Vector2(L, H + 0.3), new THREE.Vector2(0, H + 0.3)]);
-    for (let i = 0; i < PER_SIDE; i++) {
+    for (let i = 0; DIRECT_THROUGH_GLASS && i < PER_SIDE; i++) {
       const c = -bayZ(i), y0 = winY - winH / 2, y1 = winY + winH / 2;
       s.holes.push(new THREE.Path([new THREE.Vector2(c - winW / 2, y0), new THREE.Vector2(c + winW / 2, y0), new THREE.Vector2(c + winW / 2, y1), new THREE.Vector2(c - winW / 2, y1)]));
     }
