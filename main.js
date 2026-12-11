@@ -719,11 +719,23 @@ const smooth = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a),
 // opposite wall, giving a coloured art-glass patch, and a faint beam of dusty light joins the window to its patch.
 // Each window's glow lands on the wall or floor where the sun angle points it, as a big soft blur (the art glass scatters it),
 // as bright as that window is glowing.
-const patchMat = new THREE.MeshBasicMaterial({
+// The patch is the window itself, projected: the art glass motifs tint the light, the lead and oak mullions leave soft
+// shadow bars, and the whole image is blurred a little because textured glass scatters.
+const windowLightTex = canvasTex(960, 256, (g, w, h) => {
+  const tile = artGlassTex().image, sharp = document.createElement("canvas"); sharp.width = w; sharp.height = h;
+  const s = sharp.getContext("2d");
+  for (let i = 0; i < 5; i++) s.drawImage(tile, (w / 5) * i, 0, w / 5, h);
+  s.globalCompositeOperation = "screen"; s.fillStyle = "rgba(255,250,235,0.35)"; s.fillRect(0, 0, w, h);   // light passes the pale glass
+  s.globalCompositeOperation = "source-over"; s.fillStyle = "#1a1208";
+  for (const k of [0, 1 / 3, 2 / 3, 1]) s.fillRect(k * w - 7, 0, 14, h);                                   // oak mullions
+  s.fillRect(0, 0, w, 8); s.fillRect(0, h - 8, w, 8);
+  g.filter = "blur(5px)"; g.drawImage(sharp, 0, 0); g.filter = "none";
+});
+const patchMat = new THREE.MeshBasicMaterial({ map: windowLightTex,
   alphaMap: canvasTex(128, 128, (g, w, h) => {
     const img = g.createImageData(w, h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const e = (v) => { const d = Math.max(0, Math.abs(v - 0.5) - 0.12) / 0.38; return Math.exp(-4.5 * d * d); };   // flat-ish middle, long soft falloff
+      const e = (v) => { const d = Math.max(0, Math.abs(v - 0.5) - 0.36) / 0.14; return Math.exp(-3 * d * d); };   // soft rim around the window shape
       const v = Math.round(255 * e(x / (w - 1)) * e(y / (h - 1))); img.data.set([v, v, v, 255], (y * w + x) * 4);
     }
     g.putImageData(img, 0, 0);
@@ -794,7 +806,7 @@ function traceWindow(p) {
   // the far end of the shaft spreads a little wider than the patch, as scattered light does
   pc0.set(0, 0, 0); p.hits.forEach((h) => pc0.add(h)); pc0.multiplyScalar(0.25);
   p.hits.forEach((h, k) => { const w = h.clone().sub(pc0).multiplyScalar(1.25).add(pc0); bpos.setXYZ(k + 4, w.x, w.y, w.z); });
-  p.hits.forEach((h, k) => { const w = h.clone().sub(pc0).multiplyScalar(1.7).add(pc0); if (w.y < 0.012) w.y = 0.012; pos.setXYZ(k, w.x, w.y, w.z); });
+  p.hits.forEach((h, k) => { const w = h.clone().sub(pc0).multiplyScalar(1.1).add(pc0); if (w.y < 0.012) w.y = 0.012; pos.setXYZ(k, w.x, w.y, w.z); });
   pos.needsUpdate = bpos.needsUpdate = true; p.beam.geometry.computeVertexNormals();
 }
 // Soft shafts of light under the glass roof
@@ -890,7 +902,7 @@ animators.push(() => {
     const s = lit[k];
     if (!s) { b.intensity = 0; return; }
     b.position.copy(s.c); if (s.c.y < 0.2) b.position.y = 0.45; else b.position.x *= 0.8;
-    b.intensity = 1.6 * bounceK;
+    b.intensity = 0;   // (point bounces made hot spots on the floor; the window glow fills the room instead)
   });
 });
 // float the dust motes slowly through each lit beam
