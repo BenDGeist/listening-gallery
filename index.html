@@ -59,6 +59,9 @@
     background: rgba(28,20,11,.6); color: var(--cream); font-size: 12px; letter-spacing: .1em; }
   #guideBtn { position: fixed; right: 16px; bottom: 16px; z-index: 6; display: none; padding: 9px 14px; border: 1px solid rgba(201,164,58,.6);
     background: rgba(28,20,11,.75); color: var(--cream); font-size: 11px; letter-spacing: .2em; text-transform: uppercase; cursor: pointer; }
+  #intro .own { margin: 18px 0 0; font-size: 12px; color: #7a6243; }
+  #intro .own button, #whoseBtn { border: 0; background: none; padding: 0; font: inherit; color: var(--oak); text-decoration: underline; cursor: pointer; }
+  #ownStatus { margin-top: 6px; font-size: 12px; color: #8a5a34; min-height: 1em; }
   @media (max-width: 700px) { #directory ol { columns: 1; } #intro .card { padding: 28px 22px; } }
 </style>
 <script type="importmap">
@@ -88,6 +91,8 @@
       </div>
       <button class="enter" id="enter" disabled>Enter the gallery</button>
       <div id="loading">Hanging the records…</div>
+      <p class="own">Or hang your own: <button id="ownSpotify">Spotify</button> · <button id="ownApple">Apple Music</button></p>
+      <div id="ownStatus"></div>
     </div>
   </div>
 
@@ -105,7 +110,7 @@
   <div id="directory">
     <div class="panel">
       <h2>Gallery guide</h2>
-      <div class="sub">Pick a record to walk straight to it.</div>
+      <div class="sub">Pick a record to walk straight to it. <button id="whoseBtn" hidden>Back to Ben's records</button></div>
       <ol id="dirList"></ol>
     </div>
   </div>

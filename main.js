@@ -10,6 +10,7 @@ import { world, solid, makePlayer } from "./physics.js";
 import { placeModel } from "./models.js";
 import { buildFireplace } from "./fireplace.js";
 import { RetroEffect, RETRO_LINES } from "./retro.js";
+import { connectSpotify, connectApple, finishSpotifyLogin, pickDiverse, addPreviews } from "./listeners.js";
 
 // ---------- Gallery dimensions (metres) ----------
 const W = 9;            // hall width
@@ -771,6 +772,7 @@ const lampGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe7b
 const frameGeo = new THREE.BoxGeometry(1.36, 1.36, 0.07);
 const coverGeo = new THREE.PlaneGeometry(1.08, 1.08);
 const paintings = [];
+let collection = albums;   // what's on the walls right now: Ben's records, or a visitor's own
 const coverMeshes = [];
 
 albums.forEach((a, idx) => {
@@ -804,13 +806,14 @@ albums.forEach((a, idx) => {
   // vinyl that slides out and spins while the song plays
   const disc = new THREE.Mesh(discGeo, discMat); disc.position.set(0, 0, 0.015); g.add(disc);
   // plaque
-  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.275), new THREE.MeshBasicMaterial({ map: plaqueTex(a, idx + 1), color: 0xf2eadb }));
+  const plaqueMat = new THREE.MeshBasicMaterial({ map: plaqueTex(a, idx + 1), color: 0xf2eadb });
+  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.275), plaqueMat);
   plaque.position.set(1.22, -0.36, 0.026); g.add(plaque);
   const back = new THREE.Mesh(new THREE.BoxGeometry(0.69, 0.32, 0.03), M.oak); back.position.set(1.22, -0.36, 0.008); g.add(back);
 
   const center = new THREE.Vector3(); cover.getWorldPosition(center);
   const normal = new THREE.Vector3(-side, 0, 0);
-  paintings.push({ a, idx, center, normal, coverMat, pool, disc, slide: 0 });
+  paintings.push({ a, idx, center, normal, coverMat, plaqueMat, pool, disc, slide: 0 });
 });
 
 // Album art: 640px covers listed in albums.js.
@@ -847,7 +850,7 @@ audio.preload = "auto";
 let current = -1, shown = -1, targetVol = 1;
 
 function showNow(i, label) {
-  const a = albums[i];
+  const a = collection[i];
   nowEl.style.display = "block";
   nowLabel.textContent = label;
   npSong.textContent = a.song;
@@ -856,7 +859,7 @@ function showNow(i, label) {
 function playIndex(i) {
   if (i === current) return;
   current = i;
-  if (shown !== i) { audio.src = albums[i].preview; shown = i; audio.volume = 0; }
+  if (shown !== i) { audio.src = collection[i].preview || ""; if (!collection[i].preview) { showNow(i, "No preview for this one"); shown = i; current = i; return; } shown = i; audio.volume = 0; }
   targetVol = 1;
   showNow(i, `No. ${String(i + 1).padStart(2, "0")} · Now playing`);
   audio.play().catch((e) => console.warn("Preview blocked", e));
@@ -932,13 +935,57 @@ renderer.domElement.addEventListener("touchmove", (e) => {
 
 // Gallery guide: teleport to stand in front of any record
 const dirList = document.getElementById("dirList");
-albums.forEach((a, i) => {
-  const li = document.createElement("li");
-  const b = document.createElement("button");
-  b.innerHTML = `<b>${String(i + 1).padStart(2, "0")} · ${a.song}</b><span>${a.artist} — <i>${a.album}</i></span>`;
-  b.addEventListener("click", () => goTo(i));
-  li.appendChild(b); dirList.appendChild(li);
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function renderGuide() {
+  dirList.replaceChildren();
+  collection.forEach((a, i) => {
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    b.innerHTML = `<b>${String(i + 1).padStart(2, "0")} · ${esc(a.song)}</b><span>${esc(a.artist)} — <i>${esc(a.album)}</i></span>`;
+    b.addEventListener("click", () => goTo(i));
+    li.appendChild(b); dirList.appendChild(li);
+  });
+}
+renderGuide();
+
+// ---------- Your gallery: re-hang the walls with a visitor's own records ----------
+async function hangCollection(list) {
+  pauseAll(); audio.pause(); shown = -1; current = -1; nowEl.style.display = "none";
+  if (list.length < paintings.length) list = [...list, ...albums.filter((a) => !list.includes(a))].slice(0, paintings.length);
+  collection = list;
+  await Promise.all(paintings.map(async (p, i) => {
+    const a = list[i]; p.a = a;
+    p.plaqueMat.map?.dispose(); p.plaqueMat.map = plaqueTex(a, i + 1); p.plaqueMat.needsUpdate = true;
+    try {
+      const tex = await loader.loadAsync(a.cover);
+      tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      if (p.coverMat.map && p.coverMat.map !== tex) p.coverMat.map.dispose();
+      p.coverMat.map = tex; p.coverMat.needsUpdate = true;
+    } catch (e) { console.warn("Cover failed", a.album, e); }
+  }));
+  renderGuide();
+  whoseBtn.hidden = list === albums;
+}
+const ownStatus = document.getElementById("ownStatus"), whoseBtn = document.getElementById("whoseBtn");
+whoseBtn.addEventListener("click", () => { hangCollection(albums); localStorage.removeItem("lg_own"); });
+async function hangOwn(cands, who) {
+  ownStatus.textContent = `Choosing a varied 24 from your ${who} listening…`;
+  const picks = await addPreviews(pickDiverse(cands, paintings.length));
+  // not enough history yet? top up with Ben's records
+  const fill = albums.filter((a) => !picks.some((p) => p.song === a.song && p.artist === a.artist));
+  const list = [...picks, ...fill].slice(0, paintings.length);
+  await hangCollection(list);
+  localStorage.setItem("lg_own", JSON.stringify(list));
+  ownStatus.textContent = `Hung ${picks.length} of your records${picks.length < paintings.length ? ` (topped up with ${paintings.length - picks.length} of Ben's)` : ""}. Enter whenever you're ready.`;
+}
+document.getElementById("ownSpotify").addEventListener("click", () => connectSpotify().catch((e) => { ownStatus.textContent = e.message; }));
+document.getElementById("ownApple").addEventListener("click", async () => {
+  try { ownStatus.textContent = "Opening Apple Music…"; await hangOwn(await connectApple(), "Apple Music"); } catch (e) { ownStatus.textContent = e.message || "Apple Music sign-in didn't complete."; }
 });
+// ?demoown runs the whole "your gallery" flow on Ben's records with their previews removed (to exercise the picker and iTunes lookup)
+if (Q.has("demoown")) hangOwn(albums.map((a, i) => ({ ...a, preview: null, artistId: a.artist, albumId: a.album, term: ["short_term", "medium_term", "long_term", "recent"][i % 4], rank: i * 2, genres: [] })), "demo");
+finishSpotifyLogin().then((c) => c && hangOwn(c, "Spotify")).catch((e) => { ownStatus.textContent = e.message; });
+{ const saved = JSON.parse(localStorage.getItem("lg_own") || "null"); if (saved?.length === paintings.length) hangCollection(saved).then(() => { ownStatus.textContent = "Your records are on the walls. (Guide → Back to Ben's records to switch.)"; }); }
 function toggleGuide() {
   const open = dir.style.display === "grid";
   dir.style.display = open ? "none" : "grid";

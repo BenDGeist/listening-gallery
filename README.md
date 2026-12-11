@@ -16,6 +16,23 @@ The previews play in a plain audio player, so visitors never see a Spotify sign-
 
 Change `albums.js`. Each entry needs the song, artist, album, Spotify track ID, preview clip URL and cover URL. The preview and cover links come from the track's public Spotify embed page.
 
+## Hang your own records
+
+The intro card has optional **Spotify** and **Apple Music** links. Nobody is asked to sign in unless they click one. After signing in, the walls are re-hung with 24 of the visitor's songs, picked for variety:
+
+- one song per artist and one per album
+- a mix of recent favourites, mid-rotation songs and deep cuts, drawn from the last month, six months and all time, plus recent plays
+- genres spread across the walls, so one genre doesn't take over
+
+Missing previews are filled in from the iTunes Search API. The open Guide has a "Back to Ben's records" link.
+
+To switch it on, fill in `config.js`:
+
+- **Spotify:** create an app in the Spotify developer dashboard, add the page URL (for example `http://127.0.0.1:8765/`) as a Redirect URI, and paste the Client ID. Sign-in uses PKCE in the browser, so no secret is needed. Apps in Spotify's development mode only work for users you add to the app's allowlist.
+- **Apple Music:** paste a MusicKit developer token.
+
+`?demoown` runs the same picking flow on Ben's own records, which is handy for testing without an account.
+
 ## Walking around
 
 WASD or the arrow keys walk, Shift strolls faster and Space jumps. Movement runs on [Rapier](https://rapier.rs) (Apache-2.0), so you can hop onto the benches, the hearth and the pool rim.
