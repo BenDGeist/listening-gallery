@@ -25,4 +25,4 @@ export class RetroEffect extends Effect {
 }
 
 // How many rendered pixels tall the picture should be (the canvas is scaled up with crisp pixels).
-export const RETRO_LINES = 520;
+export const RETRO_LINES = 760;

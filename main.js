@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, VignetteEffect, NoiseEffect, BlendFunction, HueSaturationEffect } from "postprocessing";
 import { N8AOPostPass } from "n8ao";
 import { albums } from "./albums.js?v=4";
@@ -9,7 +10,7 @@ import { sunPosition, buffaloDate, buffaloClock } from "./sun.js?v=4";
 import { world, solid, makePlayer } from "./physics.js?v=4";
 import { placeModel } from "./models.js?v=4";
 import { buildFireplace } from "./fireplace.js?v=4";
-import { RetroEffect, RETRO_LINES } from "./retro.js?v=4";
+import { RetroEffect, RETRO_LINES } from "./retro.js?v=5";
 
 // ---------- Gallery dimensions (metres) ----------
 const W = 9;            // hall width
@@ -665,11 +666,30 @@ const smooth = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a),
 // Sun through each clerestory window: the window's four corners are traced along the sunlight onto the floor or the
 // opposite wall, giving a coloured art-glass patch, and a faint beam of dusty light joins the window to its patch.
 const patchMat = new THREE.MeshBasicMaterial({ map: (() => { const t = artGlassTex(); return t; })(),
+  alphaMap: canvasTex(128, 128, (g, w, h) => {   // soft edges so each patch fades out like real light through glass
+    const img = g.createImageData(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const e = (v) => Math.min(1, Math.min(v, 1 - v) / 0.28), f = e(x / (w - 1)) * e(y / (h - 1));
+      const v = Math.round(255 * f * f * (3 - 2 * f)); img.data.set([v, v, v, 255], (y * w + x) * 4);
+    }
+    g.putImageData(img, 0, 0);
+  }),
   color: 0xffe2b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 const beamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 const winY = (RAIL + H) / 2 + 0.02, winW = BAY - 1.3, winH = 0.82;
 const moteMat = new THREE.PointsMaterial({ size: 0.018, color: 0xfff1d0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
 const patches = [];
+// Soft daylight from each clerestory row: one long area light per side, so both walls and the floor get a gentle,
+// evenly fading wash of sky light (three.js RectAreaLight, LTC-shaded). The sunny side gets extra warm sun on top.
+RectAreaLightUniformsLib.init();
+const galZ0 = -ENTRY, galZ1 = -ENTRY - PER_SIDE * BAY - COURT, galLen = galZ0 - galZ1;
+const windowLights = {};
+for (const sd of [-1, 1]) {
+  const a = new THREE.RectAreaLight(0xfff0d8, 0, galLen, winH * 1.6);
+  a.position.set(sd * (W / 2 - 0.06), winY, (galZ0 + galZ1) / 2);
+  a.lookAt(0, winY - 1.2, (galZ0 + galZ1) / 2);   // tipped slightly down, like light falling through a high window
+  scene.add(a); windowLights[sd] = a;
+}
 for (const sd of [-1, 1]) for (let i = 0; i < PER_SIDE; i++) {
   const pg = new THREE.BufferGeometry();
   pg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(12), 3));
@@ -679,7 +699,7 @@ for (const sd of [-1, 1]) for (let i = 0; i < PER_SIDE; i++) {
   // beam: 4 side quads from the window rectangle (alpha 1) to the patch (alpha 0)
   const bg = new THREE.BufferGeometry();
   bg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(8 * 3), 3));
-  const col = new Float32Array(8 * 4); for (let k = 0; k < 8; k++) col.set(k < 4 ? [1, 0.92, 0.78, 1] : [1, 0.92, 0.78, 0.25], k * 4);
+  const col = new Float32Array(8 * 4); for (let k = 0; k < 8; k++) col.set(k < 4 ? [1, 0.92, 0.78, 1] : [1, 0.92, 0.78, 0], k * 4);
   bg.setAttribute("color", new THREE.BufferAttribute(col, 4));
   bg.setIndex([0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]);
   const beam = new THREE.Mesh(bg, beamMat); beam.frustumCulled = false; scene.add(beam);
@@ -724,6 +744,7 @@ for (const [x, z] of [[-2.6, zA - 1.4], [1.4, zA - 2.2], [-0.6, zC + 0.4], [2.7,
   sh.userData.top = new THREE.Vector3(x, H + 0.5, z); scene.add(sh); shafts.push(sh);
 }
 
+const WL_SKY = 2.2, WL_SUN = 3.5;
 const glassDay = new THREE.Color(0xf6e6c2), glassNight = new THREE.Color(0x2c2d3c);
 function applySun() {
   const date = buffaloDate(hourParam == null ? null : parseFloat(hourParam));
@@ -750,8 +771,14 @@ function applySun() {
   // windows: the sunny side's art glass glows; each window throws a patch and a beam
   const east = THREE.MathUtils.clamp(sunDir.x * 3, -1, 1) * sunUp;
   const baseGlass = glassNight.clone().lerp(glassDay.clone().multiply(new THREE.Color(1, 1, 1).lerp(sky, 0.35)), dayAmt);
-  glassEast.color.copy(baseGlass).multiplyScalar(1 + 2.6 * Math.max(0, east));   // backlit by the sun, bright enough to bloom
-  glassWest.color.copy(baseGlass).multiplyScalar(1 + 2.6 * Math.max(0, -east));
+  const skyGlow = 1 + 0.9 * dayAmt;   // open sky lights the shady side's glass too
+  glassEast.color.copy(baseGlass).multiplyScalar(skyGlow + 2.2 * Math.max(0, east));   // backlit by the sun, bright enough to bloom
+  glassWest.color.copy(baseGlass).multiplyScalar(skyGlow + 2.2 * Math.max(0, -east));
+  for (const sd of [-1, 1]) {
+    const sunny = Math.max(0, sd * east), wl = windowLights[sd];
+    wl.color.copy(new THREE.Color(0xfff4e4).lerp(sky, 0.3)).lerp(sunColor, sunny);
+    wl.intensity = (WL_SKY * dayAmt + WL_SUN * sunny) * (Q.has("wl") ? parseFloat(Q.get("wl")) : 1);
+  }
   patchMat.color.copy(sunColor); patchMat.opacity = 0.75 * sunUp;
   beamMat.color.copy(sunColor); beamMat.opacity = 0.16 * sunUp;
   moteMat.opacity = 0.8 * sunUp;
