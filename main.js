@@ -1256,6 +1256,96 @@ solid(W, 0.2, L + 4, 0, H + 0.1, -L / 2);
 const player = makePlayer(0, -2.6, EYE);
 const placePlayer = () => player.teleport(camera.position.x, camera.position.z, 0);
 
+// ---------- ?record: an autopilot walks the real gallery while the picture, the now-playing card and the sound are recorded ----------
+const REC = Q.has("record");
+const walker = { target: null, speed: 1.5, pass: false, look: null, turn: 2, keepPlaying: false };
+let recYaw = 0, recPitch = 0;
+const rec = REC ? (() => {
+  const cv = document.createElement("canvas"); cv.width = innerWidth; cv.height = innerHeight;
+  const g = cv.getContext("2d");
+  audio.crossOrigin = "anonymous";
+  const actx = new AudioContext(), gain = actx.createGain(), dest = actx.createMediaStreamDestination();
+  actx.createMediaElementSource(audio).connect(gain); gain.connect(dest); gain.connect(actx.destination);
+  const vt = cv.captureStream(0).getVideoTracks()[0];
+  const stream = new MediaStream([vt, ...dest.stream.getAudioTracks()]);
+  let mr = null, chain = Promise.resolve(), title = null, fade = 0, fadeFrom = 0, fadeMs = 0;
+  const S = cv.height / 720;   // HUD scale: the card reads at the same size it does on a laptop screen in a 720p frame
+  const ellipsis = (s, w) => { if (g.measureText(s).width <= w) return s; while (s && g.measureText(s + "…").width > w) s = s.slice(0, -1); return s + "…"; };
+  function card() {
+    if (nowEl.style.display !== "block") return;
+    const w = 360 * S, h = 92 * S, x = cv.width - w - 18 * S, y = 18 * S, px = 14 * S;
+    g.fillStyle = "rgba(28,20,11,.88)"; g.fillRect(x, y, w, h);
+    g.strokeStyle = "rgba(201,164,58,.45)"; g.lineWidth = Math.max(1, S); g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    g.textBaseline = "alphabetic"; g.fillStyle = "#c9a43a"; g.font = `${10 * S}px "Avenir Next", Avenir, sans-serif`; g.letterSpacing = `${2.6 * S}px`;
+    g.fillText(nowLabel.textContent.toUpperCase(), x + px + 2 * S, y + 22 * S); g.letterSpacing = "0px";
+    const cx = x + px + 19 * S, cy = y + 50 * S;
+    g.beginPath(); g.arc(cx, cy, 19 * S, 0, Math.PI * 2); g.strokeStyle = "rgba(201,164,58,.7)"; g.stroke();
+    g.fillStyle = "#f3ead6"; g.font = `${13 * S}px "Avenir Next", sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(npToggle.textContent, cx, cy + S); g.textAlign = "left"; g.textBaseline = "alphabetic";
+    const tx = cx + 31 * S, tw = x + w - px - tx;
+    g.font = `italic ${17 * S}px Georgia, serif`; g.fillText(ellipsis(npSong.textContent, tw), tx, cy - 2 * S);
+    g.fillStyle = "rgba(243,234,214,.7)"; g.font = `${12 * S}px "Avenir Next", sans-serif`; g.fillText(ellipsis(npMeta.textContent, tw), tx, cy + 15 * S);
+    const by = y + h - 12 * S, bw = w - 2 * px;
+    g.fillStyle = "rgba(243,234,214,.15)"; g.fillRect(x + px, by, bw, 2 * S);
+    g.fillStyle = "#c9a43a"; g.fillRect(x + px, by, bw * (parseFloat(npProg.style.width) || 0) / 100, 2 * S);
+  }
+  function titleCard() {
+    if (!title) return;
+    const e = performance.now() - title.t0, a = Math.min(1, e / 700, Math.max(0, (title.ms - e) / 900));
+    if (e > title.ms) { title = null; return; }
+    const band = g.createLinearGradient(0, cv.height * 0.3, 0, cv.height * 0.7);
+    band.addColorStop(0, "rgba(16,11,6,0)"); band.addColorStop(0.5, `rgba(16,11,6,${0.55 * a})`); band.addColorStop(1, "rgba(16,11,6,0)");
+    g.fillStyle = band; g.fillRect(0, cv.height * 0.3, cv.width, cv.height * 0.4);
+    g.textAlign = "center"; g.fillStyle = `rgba(243,234,214,${a})`; g.shadowColor = "rgba(0,0,0,.5)"; g.shadowBlur = 12 * S;
+    g.font = `${54 * S}px "IM Fell English", Georgia, serif`; g.fillText(title.main, cv.width / 2, cv.height / 2);
+    g.fillStyle = `rgba(232,206,140,${a})`; g.font = `italic ${20 * S}px "IM Fell English", Georgia, serif`; g.fillText(title.sub, cv.width / 2, cv.height / 2 + 40 * S);
+    g.shadowBlur = 0; g.textAlign = "left";
+  }
+  return {
+    start() {
+      actx.resume();
+      const type = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"].find((t) => MediaRecorder.isTypeSupported(t));
+      mr = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 20e6, audioBitsPerSecond: 192e3 });
+      mr.ondataavailable = (e) => { chain = chain.then(async () => {
+        if (!e.data.size) return;
+        const b = new Uint8Array(await e.data.arrayBuffer()); let s = "";
+        for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+        await window.__saveChunk?.(btoa(s));
+      }); };
+      mr.onstop = () => { chain.then(() => window.__recDone?.()); };
+      mr.start(1000);
+    },
+    stop() { mr.stop(); },
+    title(main, sub, ms) { title = { main, sub, ms, t0: performance.now() }; },
+    fadeOut(ms) { fadeFrom = performance.now(); fadeMs = ms; },
+    frame() {
+      if (fadeMs) fade = Math.min(1, (performance.now() - fadeFrom) / fadeMs);
+      g.imageSmoothingEnabled = false;
+      g.drawImage(renderer.domElement, 0, 0, cv.width, cv.height);
+      card(); titleCard();
+      if (fade > 0) { g.fillStyle = `rgba(0,0,0,${fade})`; g.fillRect(0, 0, cv.width, cv.height); }
+      gain.gain.value = 1 - fade;
+      vt.requestFrame();
+    },
+  };
+})() : null;
+if (REC) {
+  showHud(false); hint.style.display = "none";
+  window.__walker = {
+    begin(x, z, lx, ly, lz) {
+      intro.style.display = "none"; started = true;
+      camera.position.set(x, EYE, z); walker.look = new THREE.Vector3(lx, ly, lz);
+      const d = walker.look.clone().sub(camera.position); recYaw = Math.atan2(-d.x, -d.z); recPitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+      camera.rotation.set(recPitch, recYaw, 0, "YXZ"); placePlayer();
+    },
+    go(x, z, speed = 1.5, pass = false) { walker.target = { x, z }; walker.speed = speed; walker.pass = pass; },
+    face(x, y, z, turn = 2) { walker.look = new THREE.Vector3(x, y, z); walker.turn = turn; },
+    keep(on) { walker.keepPlaying = on; if (!on) lostSince = clock.elapsedTime; },   // fresh grace period, so the held song doesn't cut out early
+    moving: () => !!walker.target,
+  };
+  window.__rec = rec;
+}
+
 // ?fps=1 shows a frame counter (handy when tuning the lighting)
 // Shadow shell for the side walls: solid except for real openings at each clerestory window, so the sun only gets in there.
 {
@@ -1332,7 +1422,7 @@ function tick() {
   }
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
-  const active = controls.isLocked || (isTouch && started);
+  const active = controls.isLocked || (isTouch && started) || (REC && started);
   if (!started) {                                   // slow drift down the hall behind the start screen
     const u = (Math.sin(t * 0.045 - Math.PI / 2) + 1) / 2;
     camera.position.set(Math.sin(t * 0.07) * 0.6, EYE + Math.sin(t * 0.3) * 0.03, -2.6 - u * (L - 14));
@@ -1354,7 +1444,22 @@ function tick() {
       const k = (sm - 0.12) / 0.88, s = 0.35 + 1.75 * k * k;   // gentle: a slow amble near the middle, normal walking pace at the rim
       mv.addScaledVector(fwd, -stickVec.y / sm * s).addScaledVector(right, stickVec.x / sm * s);
     }
-    vel.lerp(mv, 1 - Math.exp(-dt * (player.grounded ? 9 : 2)));   // ease in and out; less steering mid-air
+    if (REC) {   // autopilot: walk toward the waypoint (easing to a stop unless it's a pass-through), turning smoothly to the look point
+      mv.set(0, 0, 0);
+      if (walker.target) {
+        const dx = walker.target.x - camera.position.x, dz = walker.target.z - camera.position.z, d = Math.hypot(dx, dz);
+        if (d < (walker.pass ? 0.7 : 0.05)) walker.target = null;
+        else { const s = walker.pass ? walker.speed : Math.min(walker.speed, d * 1.2 + 0.04); mv.set(dx / d * s, 0, dz / d * s); }
+      }
+      if (walker.look) {
+        const lx = walker.look.x - camera.position.x, ly = walker.look.y - camera.position.y, lz = walker.look.z - camera.position.z;
+        const k = 1 - Math.exp(-dt * walker.turn);
+        recYaw += Math.atan2(Math.sin(Math.atan2(-lx, -lz) - recYaw), Math.cos(Math.atan2(-lx, -lz) - recYaw)) * k;
+        recPitch += (Math.atan2(ly, Math.hypot(lx, lz)) - recPitch) * k;
+        camera.rotation.set(recPitch, recYaw, 0, "YXZ");
+      }
+    }
+    vel.lerp(mv, 1 - Math.exp(-dt * (player.grounded ? (REC ? 3.5 : 9) : 2)));   // ease in and out; less steering mid-air
     const r = player.step(vel.x, vel.z, dt, jumpQueued); jumpQueued = false;
     const pace = vel.length() / 2.2;
     stride += dt * 9 * pace;
@@ -1376,8 +1481,8 @@ function tick() {
       }
     }
     if (best !== focus) { focus = best; focusSince = t; if (best === -1) lostSince = t; }
-    if (focus !== -1 && t - focusSince > 0.45) playIndex(focus);
-    if (focus === -1 && current !== -1 && t - lostSince > 2.5) pauseAll();
+    if (focus !== -1 && t - focusSince > 0.45 && !walker.keepPlaying) playIndex(focus);   // (the recording autopilot can hold the current song while it walks)
+    if (focus === -1 && current !== -1 && t - lostSince > 2.5 && !walker.keepPlaying) pauseAll();
   }
   for (const p of paintings) {
     const on = p.idx === current && !audio.paused;
@@ -1392,6 +1497,7 @@ function tick() {
   plantTime.value = t;
   for (const f of animators) f(t, dt);
   if (Q.has("nopost")) renderer.render(scene, camera); else composer.render(dt);
+  if (rec) rec.frame();
   requestAnimationFrame(tick);
 }
 tick();
