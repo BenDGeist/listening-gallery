@@ -1077,10 +1077,30 @@ function showNow(i, label) {
   npSong.textContent = a.song;
   npMeta.textContent = `${a.artist} · ${a.album}`;
 }
+// Preview cache: each 30-second clip (~300 KB) is downloaded ahead of time and kept in memory, nearest records first,
+// so a song starts the moment you reach its record instead of waiting on the network.
+const previewReady = new Map(), previewLoading = new Set();
+function prefetchPreview(url) {
+  if (!url || previewReady.has(url) || previewLoading.has(url)) return Promise.resolve();
+  previewLoading.add(url);
+  return fetch(url).then((r) => (r.ok ? r.blob() : null)).then((b) => { if (b) previewReady.set(url, URL.createObjectURL(b)); })
+    .catch(() => {}).finally(() => previewLoading.delete(url));
+}
+let prefetchStarted = false;
+function startPrefetch() {
+  if (prefetchStarted) return; prefetchStarted = true;
+  const next = () => {   // always fetch whichever unloaded record is nearest to where you are now
+    const left = paintings.filter((p) => p.a.preview && !previewReady.has(p.a.preview) && !previewLoading.has(p.a.preview));
+    if (!left.length) return;
+    left.sort((a, b) => a.center.distanceToSquared(camera.position) - b.center.distanceToSquared(camera.position));
+    prefetchPreview(left[0].a.preview).then(next);
+  };
+  next(); next();   // two downloads at a time
+}
 function playIndex(i) {
   if (i === current) return;
   current = i;
-  if (shown !== i) { audio.muted = false; audio.src = collection[i].preview || ""; if (!collection[i].preview) { showNow(i, "No preview for this one"); shown = i; current = i; return; } shown = i; audio.volume = 0; }
+  if (shown !== i) { audio.muted = false; audio.src = previewReady.get(collection[i].preview) || collection[i].preview || ""; if (!collection[i].preview) { showNow(i, "No preview for this one"); shown = i; current = i; return; } shown = i; audio.volume = 0; }
   targetVol = 1;
   showNow(i, `No. ${String(i + 1).padStart(2, "0")} · Now playing`);
   audio.play().catch((e) => console.warn("Preview blocked", e));
@@ -1124,8 +1144,9 @@ function unlockAudio() {
   audio.src = SILENCE; audio.muted = true;
   audio.play().then(() => { audio.pause(); audio.muted = false; }).catch(() => { audio.muted = false; });
 }
+setTimeout(startPrefetch, 1500);
 document.getElementById("enter").addEventListener("click", () => {
-  unlockAudio();
+  unlockAudio(); startPrefetch();
   if (!location.hash) { camera.position.set(0, EYE, -2.6); camera.rotation.set(0, 0, 0, "YXZ"); }
   else applyStartView();
   placePlayer();
@@ -1481,7 +1502,7 @@ function tick() {
       }
     }
     if (best !== focus) { focus = best; focusSince = t; if (best === -1) lostSince = t; }
-    if (focus !== -1 && t - focusSince > 0.45 && !walker.keepPlaying) playIndex(focus);   // (the recording autopilot can hold the current song while it walks)
+    if (focus !== -1 && t - focusSince > (isTouch ? 0.2 : 0.4) && !walker.keepPlaying) playIndex(focus);   // (the recording autopilot can hold the current song while it walks)
     if (focus === -1 && current !== -1 && t - lostSince > 2.5 && !walker.keepPlaying) pauseAll();
   }
   for (const p of paintings) {
